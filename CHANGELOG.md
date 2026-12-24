@@ -3,10 +3,10 @@
 ## Unreleased
 
 ### Fixed
-- Cloud entities no longer all become unavailable when the raw register list
-  (TopPage 5 / Subpage 3) is not returned. Temperatures, system pressure,
-  statuses, pumps and loop modes are then read from the regular Cloud pages, and
-  running loops are no longer shown as off (#81).
+- Read Cloud temperatures, system pressure, statuses, pumps and loop modes from
+  the regular Cloud pages. The raw register list (TopPage 5 / Subpage 3), which
+  the cloud now refuses with "Access denied!", is only used for values the pages
+  lack. Running loops are no longer shown as off without it (#81).
 
 ## 2026-11-25 - v1.7.4
 

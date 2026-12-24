@@ -1,4 +1,4 @@
-"""Verify register values rebuilt from regular Cloud pages, without Home Assistant."""
+"""Verify register values read from regular Cloud pages, without Home Assistant."""
 
 import copy
 import importlib.util
@@ -7,14 +7,14 @@ import unittest
 from test_reported_issues import COMPONENT
 
 
-def load_fallback():
-    spec = importlib.util.spec_from_file_location("cloud_fallback", COMPONENT / "cloud_fallback.py")
+def load_pages():
+    spec = importlib.util.spec_from_file_location("cloud_pages", COMPONENT / "cloud_pages.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-FALLBACK = load_fallback()
+CLOUD_PAGES = load_pages()
 
 # Reduced from live Cloud responses on 2026-12-24 (Hydro C 2, firmware 3.7.0).
 CONFIG = {
@@ -31,8 +31,7 @@ CONFIG = {
     "outside_temp": "3.4",
 }
 PAGES = {
-    # The register page answers with only these two fields; the text is made up.
-    "main": {"result": "error", "desc": "example"},
+    "main": {"result": "failure", "desc": "Napaka (Access denied!)"},
     "shortcuts": {"TemperaturesAndConfig": CONFIG},
     "system_data": {
         "TemperaturesAndConfig": CONFIG,
@@ -53,12 +52,12 @@ PAGES = {
 
 
 def registers(data):
-    return {r["address"]: r["value"] for r in FALLBACK.with_page_fallback(data)["ModbusReg"]}
+    return {r["address"]: r["value"] for r in CLOUD_PAGES.with_page_registers(data)["ModbusReg"]}
 
 
-class CloudFallbackTests(unittest.TestCase):
-    def test_live_pages_replace_missing_register_list(self):
-        self.assertFalse(FALLBACK.has_register_list(PAGES["main"]))
+class CloudPagesTests(unittest.TestCase):
+    def test_live_pages_work_without_register_list(self):
+        self.assertFalse(CLOUD_PAGES.has_register_list(PAGES["main"]))
         self.assertEqual(registers(PAGES), {
             2001: 0, 2002: 0, 2003: 0, 2004: 0, 2006: 0, 2011: 0,
             2045: 0, 2055: 1, 2065: 0, 2075: 0,
@@ -70,16 +69,24 @@ class CloudFallbackTests(unittest.TestCase):
         for address in (2007, 2017, 2038, 2090, 2327, 2329, 2371, 2372):
             self.assertNotIn(address, registers(PAGES))
 
-    def test_delivered_registers_win_and_are_not_modified(self):
+    def test_register_list_only_adds_values_the_pages_lack(self):
         data = copy.deepcopy(PAGES)
         data["main"] = {"result": "success", "ModbusReg": [
             {"address": 2103, "value": "9.9"}, {"address": 2371, "value": 450}]}
         before = copy.deepcopy(data)
         result = registers(data)
-        self.assertEqual((result[2103], result[2371], result[2104]), ("9.9", 450, 31.1))
+        self.assertEqual((result[2103], result[2371], result[2104]), (3.4, 450, 31.1))
         self.assertEqual(data, before)
-        addresses = [r["address"] for r in FALLBACK.with_page_fallback(data)["ModbusReg"]]
+        addresses = [r["address"] for r in CLOUD_PAGES.with_page_registers(data)["ModbusReg"]]
         self.assertEqual(len(addresses), len(set(addresses)))
+
+    def test_register_list_fills_in_when_a_page_fails(self):
+        data = {"main": {"ModbusReg": [{"address": 2103, "value": "9.9"}]}, "system_data": None}
+        self.assertEqual(registers(data), {2103: "9.9"})
+
+    def test_register_list_fills_in_when_a_page_fails(self):
+        data = {"main": {"ModbusReg": [{"address": 2103, "value": "9.9"}]}, "system_data": None}
+        self.assertEqual(registers(data), {2103: "9.9"})
 
     def test_disconnected_sensors_and_bad_values_are_ignored(self):
         for bad in ("-60.0", "-59.9", "", None, "unknown"):
@@ -106,9 +113,9 @@ class CloudFallbackTests(unittest.TestCase):
             "circle_eco_offset": "-1.5", "circle_comfort_offset": "0.0"}}}
         self.assertEqual(registers(data), {2057: -1.5, 2058: 0.0})
 
-    def test_coordinator_applies_the_fallback(self):
+    def test_coordinator_reads_the_pages_first(self):
         source = (COMPONENT / "coordinator.py").read_text(encoding="utf-8")
-        self.assertIn('data["main"] = with_page_fallback(data)', source)
+        self.assertIn('data["main"] = with_page_registers(data)', source)
 
 
 if __name__ == "__main__":

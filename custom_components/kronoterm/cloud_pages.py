@@ -1,10 +1,10 @@
-"""Rebuild register values from the regular Cloud pages.
+"""Read register values from the regular Cloud pages.
 
-Most Cloud entities read the raw register list (TopPage 5 / Subpage 3). When
-the cloud does not return that list, the same readings are still present on the
-regular pages, so they are mapped back to their register addresses here.
-Registers without a known equivalent (COP, SCOP, load, operating hours, ...)
-are left out, which keeps their entities unavailable instead of wrong.
+Cloud entities look values up by register address. The regular pages are the
+primary source and are mapped to those addresses here. The raw register list
+(TopPage 5 / Subpage 3), which the cloud may refuse with "Access denied!", only
+adds registers without a known equivalent, such as COP, SCOP, load and operating
+hours. Without that list, those entities are unavailable instead of wrong.
 """
 
 from __future__ import annotations
@@ -119,18 +119,18 @@ def has_register_list(main: Any) -> bool:
     return bool(_mapping(main).get("ModbusReg"))
 
 
-def with_page_fallback(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the main page, with registers missing from it filled in.
+def with_page_registers(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the main page with registers read from the regular pages.
 
-    Registers delivered by the cloud always win over the rebuilt ones.
+    The register list, when delivered, only adds addresses the pages lack.
     """
     main = dict(_mapping(data.get("main")))
-    registers = list(main.get("ModbusReg") or [])
-    known = {register.get("address") for register in registers}
-    registers.extend(
-        {"address": address, "value": value}
-        for address, value in register_values_from_pages(data).items()
-        if address not in known
-    )
-    main["ModbusReg"] = registers
+    values = register_values_from_pages(data)
+    main["ModbusReg"] = [
+        {"address": address, "value": value} for address, value in values.items()
+    ] + [
+        register
+        for register in main.get("ModbusReg") or []
+        if register.get("address") not in values
+    ]
     return main

@@ -17,7 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.util import dt as dt_util
 
-from .cloud_fallback import has_register_list, with_page_fallback
+from .cloud_pages import has_register_list, with_page_registers
 from .cloud_auth import (
     AUTH_MODE_WEB,
     async_authenticate_cloud,
@@ -364,8 +364,8 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
             reason = main if isinstance(main, dict) else {}
             _LOGGER.warning(
                 "Kronoterm Cloud returned no register list (result=%s, desc=%s); "
-                "using the regular pages instead. Values that only exist in the "
-                "register list, such as COP and operating hours, stay unavailable",
+                "values that only exist in it, such as COP and operating hours, "
+                "are unavailable",
                 reason.get("result"),
                 reason.get("desc"),
             )
@@ -416,7 +416,7 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
                     data[key] = result
 
             self._report_register_list(data["main"])
-            data["main"] = with_page_fallback(data)
+            data["main"] = with_page_registers(data)
 
             try:
                 data["consumption"] = await self._fetch_consumption()
