@@ -238,15 +238,12 @@ class KronotermModbusRegSensor(KronotermModbusBase, SensorEntity):
             
             return value
         
-        # Current heating/cooling power: derive from capacity/COP for CLOUD only
-        if self._address == 2129 and getattr(self.coordinator, 'system_type', None) == 'cloud':
-            capacity = self._get_modbus_value_for(2329)
-            cop_raw = self._get_modbus_value_for(2371)
-            if capacity is not None and cop_raw is not None:
-                cop = cop_raw * 0.01
-                if cop <= 0:
-                    return 0.0
-                return round(max(0.0, capacity / cop), 1)
+        # A regular Cloud temperature is already in degrees. Only the raw
+        # alternative-source register uses tenths of a degree.
+        if self._address == 2107:
+            for row in self.modbus_data:
+                if row.get("address") == 2107 and row.get("source") == "cloud_page":
+                    return row["value"]
 
         # Normal processing for non-setpoint sensors.
         value = self._compute_value()

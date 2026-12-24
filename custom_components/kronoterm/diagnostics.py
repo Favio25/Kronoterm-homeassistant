@@ -34,7 +34,7 @@ def _cloud_page_summary(data: dict[str, Any]) -> dict[str, Any]:
     for page, value in data.items():
         if isinstance(value, dict):
             summary[page] = {
-                "available": True,
+                "available": value.get("result", "success") == "success",
                 "fields": sorted(str(key) for key in value),
             }
         else:
@@ -125,6 +125,12 @@ async def async_get_config_entry_diagnostics(
             "authentication_mode": getattr(coordinator, "auth_mode", None),
         }
         diagnostics["cloud_pages"] = _cloud_page_summary(data)
+        if hasattr(coordinator, "_register_list_missing"):
+            diagnostics["raw_register_list_available"] = not coordinator._register_list_missing
+            diagnostics["direct_cloud_addresses"] = sorted(
+                row["address"] for row in (data.get("main") or {}).get("ModbusReg", [])
+                if row.get("source") == "cloud_page"
+            )
         finalized_date = getattr(coordinator, "previous_day_energy_date", None)
         diagnostics["finalized_energy_date"] = (
             finalized_date.isoformat() if finalized_date else None

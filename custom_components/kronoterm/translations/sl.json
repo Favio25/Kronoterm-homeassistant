@@ -311,7 +311,8 @@
         "state": {
           "no_error": "Brez napake",
           "warning": "Opozorilo",
-          "error": "Napaka"
+          "error": "Napaka",
+          "notice": "Obvestilo"
         }
       },
       "operation_regime": {

@@ -31,7 +31,7 @@ def _get_shortcuts_value(data: Optional[Dict[str, Any]], key: str) -> bool:
     if not data:
         return False
 
-    shortcuts = data.get("shortcuts", {})
+    shortcuts = data.get("shortcuts") or {}
     shortcuts_data = shortcuts.get("ShortcutsData", {})
     temp_config = shortcuts.get("TemperaturesAndConfig", {})
 

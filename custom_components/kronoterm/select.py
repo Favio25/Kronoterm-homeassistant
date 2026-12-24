@@ -212,7 +212,7 @@ class KronotermOperationalModeSelect(CoordinatorEntity, SelectEntity):
             return None
 
         # Cloud API: Read from main_settings
-        main_settings = self.coordinator.data.get("main_settings", {})
+        main_settings = self.coordinator.data.get("main_settings") or {}
         advanced_settings = main_settings.get("AdvancedSettings", {})
         mode_value = advanced_settings.get("main_mode")
 

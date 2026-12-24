@@ -472,7 +472,8 @@
         "state": {
           "no_error": "No Error",
           "warning": "Warning",
-          "error": "Error"
+          "error": "Error",
+          "notice": "Notice"
         }
       },
       "operation_regime": {
