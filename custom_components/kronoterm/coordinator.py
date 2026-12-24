@@ -17,6 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.util import dt as dt_util
 
+from .cloud_fallback import has_register_list, with_page_fallback
 from .cloud_auth import (
     AUTH_MODE_WEB,
     async_authenticate_cloud,
@@ -269,6 +270,7 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
         self._energy_reimport_lock = asyncio.Lock()
         self.previous_day_energy: dict[str, float] = {}
         self.previous_day_energy_date = None
+        self._register_list_missing = False
 
     async def _fetch_consumption(self, day_offset: int = 0) -> Optional[Dict[str, Any]]:
         """Fetch daily consumption using year + day-of-year params."""
@@ -355,6 +357,22 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
             "sw_version": info_data_section.get("firmware", "Unknown Firmware"),
         }
 
+    def _report_register_list(self, main: Any) -> None:
+        """Log once when the raw register list disappears or comes back."""
+        missing = not has_register_list(main)
+        if missing and not self._register_list_missing:
+            reason = main if isinstance(main, dict) else {}
+            _LOGGER.warning(
+                "Kronoterm Cloud returned no register list (result=%s, desc=%s); "
+                "using the regular pages instead. Values that only exist in the "
+                "register list, such as COP and operating hours, stay unavailable",
+                reason.get("result"),
+                reason.get("desc"),
+            )
+        elif self._register_list_missing and not missing:
+            _LOGGER.info("Kronoterm Cloud returns the register list again")
+        self._register_list_missing = missing
+
     async def _async_update_data(self) -> Dict[str, Any]:
         if not self._session_valid:
             await self._perform_login()
@@ -396,6 +414,9 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
                     data[key] = None
                 else:
                     data[key] = result
+
+            self._report_register_list(data["main"])
+            data["main"] = with_page_fallback(data)
 
             try:
                 data["consumption"] = await self._fetch_consumption()
