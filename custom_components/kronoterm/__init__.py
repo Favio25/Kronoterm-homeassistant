@@ -44,20 +44,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator = ModbusCoordinator(hass, entry)
     elif system_type == "dhw":
         _LOGGER.info("Setting up Kronoterm DHW (Water Cloud) connection")
-        session = async_create_clientsession(hass)
+        session = async_create_clientsession(hass, auto_cleanup=False)
         coordinator = KronotermDHWCoordinator(hass, session, entry)
     else:
         _LOGGER.info("Setting up Kronoterm with Cloud API connection")
         # Each Cloud entry needs its own cookie jar. Sharing Home Assistant's
         # global session lets one account overwrite another account's PHPSESSID.
-        session = async_create_clientsession(hass)
+        session = async_create_clientsession(hass, auto_cleanup=False)
         coordinator = KronotermMainCoordinator(hass, session, entry)
 
     try:
         await coordinator.async_initialize()
     except ConfigEntryAuthFailed:
+        await coordinator.async_shutdown()
         raise
     except Exception as err:
+        await coordinator.async_shutdown()
         _LOGGER.error("Error initializing Kronoterm coordinator: %s", err, exc_info=True)
         raise ConfigEntryNotReady from err
 

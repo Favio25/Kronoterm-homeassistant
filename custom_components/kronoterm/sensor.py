@@ -22,11 +22,9 @@ from .const import (
     DOMAIN,
     SENSOR_DEFINITIONS,
     ENUM_SENSOR_DEFINITIONS,
-    SensorDefinition,
-    EnumSensorDefinition,
 )
 from .entities import KronotermModbusBase
-from .coordinator import KronotermMainCoordinator, KronotermDHWCoordinator # Add this import
+from .coordinator import KronotermDHWCoordinator
 from .value_utils import (
     combine_u16_words,
     is_measured_temperature_plausible,
@@ -219,7 +217,7 @@ class KronotermModbusRegSensor(KronotermModbusBase, SensorEntity):
             operation_mode_address = self.SETPOINT_TO_OPERATION_MODE[self._address]
             
             # Get operation mode value
-            modbus_list = self.coordinator.data.get("main", {}).get("ModbusReg", []) if self.coordinator.data else []
+            modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
             operation_mode = None
             for reg in modbus_list:
                 if reg.get("address") == operation_mode_address:
@@ -358,6 +356,69 @@ class KronotermJsonSensor(CoordinatorEntity, SensorEntity):
             return None
 
 
+class KronotermJsonSetpointSensor(KronotermJsonSensor):
+    """Calculated target temperature sensor with OFF/sentinel filtering."""
+
+    _attr_suggested_display_precision = 1
+
+    def __init__(
+        self,
+        coordinator: DataUpdateCoordinator,
+        device_info: Dict[str, Any],
+        unique_id_suffix: str,
+        translation_key: str,
+        data_path: List[str],
+        mode_path: Optional[List[str]] = None,
+        operation_mode_address: Optional[int] = None,
+        unit: Optional[str] = "°C",
+        icon: Optional[str] = "mdi:thermometer-check",
+        device_class: Optional[SensorDeviceClass] = SensorDeviceClass.TEMPERATURE,
+        state_class: Optional[SensorStateClass] = SensorStateClass.MEASUREMENT,
+    ) -> None:
+        super().__init__(
+            coordinator=coordinator,
+            device_info=device_info,
+            unique_id_suffix=unique_id_suffix,
+            translation_key=translation_key,
+            data_path=data_path,
+            unit=unit,
+            icon=icon,
+            device_class=device_class,
+            state_class=state_class,
+        )
+        self._mode_path = mode_path
+        self._operation_mode_address = operation_mode_address
+
+    @property
+    def native_value(self) -> Optional[float]:
+        if self._mode_path and self.coordinator.data:
+            mode_val: Any = self.coordinator.data
+            try:
+                for key in self._mode_path:
+                    mode_val = mode_val[key]
+                if mode_val is not None and int(float(mode_val)) == 0:
+                    return None
+            except (KeyError, IndexError, TypeError, ValueError):
+                pass
+
+        if self._operation_mode_address is not None:
+            modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
+            for reg in modbus_list:
+                if reg.get("address") == self._operation_mode_address:
+                    raw_mode = reg.get("value")
+                    try:
+                        if raw_mode is not None and int(float(raw_mode)) == 0:
+                            return None
+                    except (TypeError, ValueError):
+                        pass
+                    break
+
+        val = super().native_value
+        if val is None or val >= 500.0 or not is_measured_temperature_plausible(val):
+            return None
+        return round(val, 1)
+
+
 class KronotermJsonEnumSensor(CoordinatorEntity, SensorEntity):
     """Enum sensor reading nested JSON fields."""
 
@@ -401,50 +462,6 @@ class KronotermJsonEnumSensor(CoordinatorEntity, SensorEntity):
             return self._options.get(int_val)
         except (KeyError, IndexError, TypeError, ValueError):
             return None
-
-
-class KronotermCalculatedPowerFromCapacitySensor(CoordinatorEntity, SensorEntity):
-    """Calculate electrical power from thermal capacity and COP (cloud)."""
-
-    _attr_has_entity_name = True
-    _attr_translation_key = "calculated_power_capacity_cop"
-    _attr_native_unit_of_measurement = "W"
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:flash"
-
-    def __init__(self, coordinator: DataUpdateCoordinator, device_info: Dict[str, Any]) -> None:
-        super().__init__(coordinator)
-        self._device_info = device_info
-        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{DOMAIN}_calculated_power_capacity_cop"
-
-    @property
-    def device_info(self) -> Dict[str, Any]:
-        return self._device_info
-
-    def _get_modbus_value(self, address: int) -> Optional[float]:
-        modbus = (self.coordinator.data or {}).get("main", {}).get("ModbusReg", [])
-        for item in modbus:
-            if item.get("address") == address:
-                raw = item.get("value")
-                if raw is None or raw == "":
-                    return None
-                try:
-                    return float(raw)
-                except (TypeError, ValueError):
-                    return None
-        return None
-
-    @property
-    def native_value(self) -> Optional[float]:
-        capacity = self._get_modbus_value(2329)
-        cop_raw = self._get_modbus_value(2371)
-        if capacity is None or cop_raw is None:
-            return None
-        cop = cop_raw * 0.01
-        if cop <= 0:
-            return 0.0
-        return round(max(0.0, capacity / cop), 1)
 
 
 # -----------------------------------------------------------------------------
@@ -670,7 +687,7 @@ async def _async_setup_cloud_entities(
             "loop_4_thermostat_temperature",
         }:
             try:
-                modbus = coordinator.data.get("main", {}).get("ModbusReg", [])
+                modbus = ((coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
                 for item in modbus:
                     if item.get("address") == sensor_def.address:
                         raw_value = item.get("value")
@@ -772,9 +789,38 @@ async def _async_setup_cloud_entities(
                     state_class=SensorStateClass.MEASUREMENT,
                 )
             )
+            json_entities.append(
+                KronotermJsonSetpointSensor(
+                    coordinator,
+                    device_info,
+                    f"loop_{i}_current_setpoint",
+                    f"loop_{i}_current_setpoint",
+                    [f"loop{i}", "HeatingCircleData", "circle_calc_temp"],
+                    mode_path=[f"loop{i}", "HeatingCircleData", "circle_mode"],
+                    operation_mode_address={1: 2042, 2: 2052, 3: 2062, 4: 2072}[i],
+                )
+            )
+
+    for flag, page, key, mode_addr in (
+        ("tap_water_installed", "dhw", "dhw_current_setpoint", 2026),
+        ("reservoir_installed", "reservoir", "reservoir_current_setpoint", 2035),
+        ("pool_installed", "pool", "pool_current_setpoint", 2081),
+    ):
+        if getattr(coordinator, flag, False):
+            json_entities.append(
+                KronotermJsonSetpointSensor(
+                    coordinator,
+                    device_info,
+                    key,
+                    key,
+                    [page, "HeatingCircleData", "circle_calc_temp"],
+                    mode_path=[page, "HeatingCircleData", "circle_mode"],
+                    operation_mode_address=mode_addr,
+                )
+            )
     
     # Inlet Temperature Sensors
-    sys_data = coordinator.data.get("system_data", {})
+    sys_data = (coordinator.data or {}).get("system_data") or {}
     sys_data_list = sys_data.get("SystemData", []) if sys_data else []
 
     for i in range(1, 5): # Check Loops 1-4
@@ -815,9 +861,6 @@ async def _async_setup_cloud_entities(
             ["CompHeating", "CompTapWater", "CPLoops", "CPAddSource"],
         ),
     ]
-    for s in energy_sensors:
-        s._attr_device_class = SensorDeviceClass.ENERGY
-        s._attr_state_class = SensorStateClass.TOTAL_INCREASING
 
     finalized_energy_sensors = [
         KronotermFinalizedYesterdayEnergySensor(
@@ -953,9 +996,6 @@ async def _async_setup_modbus_entities(
                     entity._attr_suggested_display_precision = 2
                 
                 # Apply device and state classes based on unit/type
-                # Explicit state_class for key sensors (avoid HA repairs)
-                if reg_def.name_en in ("temperature_compressor_inlet", "temperature_compressor_outlet", "temperature_outside", "heating_system_pressure", "hp_load", "current_heating_cooling_power", "electrical_energy_heating_dhw"):
-                    entity._attr_state_class = SensorStateClass.MEASUREMENT
                 _apply_sensor_classes(entity, reg_def)
             
             # Mark diagnostic sensors
@@ -981,7 +1021,7 @@ async def _async_setup_modbus_entities(
 def _should_create_sensor(coordinator: DataUpdateCoordinator, reg_def: RegisterDefinition) -> bool:
     """Check if sensor should be created based on feature flags."""
     name_lower = reg_def.name_en.lower()
-    modbus_data = coordinator.data.get("main", {}) if coordinator.data else {}
+    modbus_data = (coordinator.data or {}).get("main") or {}
 
     # Exception: hp_load (2327) is writable but primarily a status/measurement sensor
     if reg_def.address == 2327:  # hp_load - current heat pump load %
@@ -1031,6 +1071,11 @@ def _should_create_sensor(coordinator: DataUpdateCoordinator, reg_def: RegisterD
     # If we don't have data yet, skip value-based filtering below
     if not modbus_data:
         return True
+
+    # Skip reservoir_temperature (2131) when no dedicated buffer sensor is connected
+    if reg_def.address == 2131:
+        if not any(reg.get("address") == 2131 for reg in modbus_data.get("ModbusReg", [])):
+            return False
 
     # Skip groundwater volume if value is 0 (not a groundwater heat pump)
     if "groundwater" in name_lower:

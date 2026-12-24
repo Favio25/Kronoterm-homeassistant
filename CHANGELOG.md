@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 2026-12-24 - v1.7.6
+
+### Added
+- Expose Cloud calculated target temperatures (`circle_calc_temp`) as `*_current_setpoint` sensors for installed loops 1–4, DHW, reservoir, and pool, filtering out OFF zones and `500 °C` sentinels (#77).
+- Add Modbus buffer/reservoir temperature sensor on register `2131` (created only when a dedicated sensor is connected) and prefer `2131` with fallback to `2101` in `KronotermModbusReservoirClimate` (#79).
+- Add missing `working_function` (register `2001`) enum states `start` (`6`) and `protection` (`8`) across both TT3000 and TT4000 register maps, `register_map.py`, and all translations (#80).
+- Add mocked Home Assistant runtime verification scripts for Modbus and DHW Cloud platforms in CI.
+- Document the Heat Pump Hydraulic Card `kronoterm` preset in `README.md` (PR #66, thanks to @vednolacni).
+
+### Fixed
+- Config flow & options hardening: keep Cloud credentials solely in `entry.data` (migrating and stripping legacy `entry.options` credentials), mask password fields, reuse Home Assistant's client session safely, skip re-auth when only the polling interval changes, and check duplicate accounts on reauth and reconfigure.
+- Cloud auth & polling hardening: serialize concurrent 401/403 re-logins, replace deprecated `aiohttp.BasicAuth` for `aiohttp` 4.0 compatibility, fall back to the previous hour at hour boundaries for measured inverter power, raise `UpdateFailed` on total Cloud outages, and skip polling uninstalled optional zone pages after startup info loads.
+- Coordinator lifecycle & diagnostics: record `Last Successful Update` and `Response Time` health metrics directly inside `_async_update_data`, cancel scheduled refreshes in `ModbusCoordinator.async_shutdown()`, and detach per-entry Cloud HTTP sessions on unload or init failure.
+- Energy & climate accuracy: return `None` instead of `0.0` when daily energy payloads are missing or malformed (preventing false `TOTAL_INCREASING` resets); report `HVACMode.OFF` on Cloud DHW, Reservoir, Pool, and Water Cloud climate entities when disabled; migrate climate and number entities to Home Assistant `2026.12` native temperature/unit properties with backwards-compatible shims; preserve `0`/`0.0` temperatures and remove duplicate refreshes after writes.
+- Modbus hardening: move batch post-processing outside the batch read loop, fix `Value32` batch spanning, auto-reconnect on dropped connections, inherit `CoordinatorEntity` on Modbus switches, add HP offset writes (`2040`/`2041`) and TT3000 Loop 4 mode routing, and map `"Alarm"` → `"error"`.
+- Entity cleanup, translations & docs: match mode-specific entities by `unique_id` suffix in `entity_cleanup.py` while preserving user-disabled entities; sync `strings.json` and `en`/`de`/`it`/`sl` translations to 100% key parity (including all TT3000 read-only sensors); remove dead code and the case-colliding `images/dashboard.png`; update overstated entity counts in `README.md` (#73).
+
 ## 1.7.5
 
 ### Fixed

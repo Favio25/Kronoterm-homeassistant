@@ -8,13 +8,11 @@ import logging
 import voluptuous as vol
 from typing import Any, Dict
 
-from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT
-from homeassistant.core import callback
 
 from pymodbus.client import AsyncModbusTcpClient, AsyncModbusSerialClient
 
-from .const import DHW_CURRENT_TEMP_ADDR, DOMAIN
+from .const import DHW_CURRENT_TEMP_ADDR
 from .value_utils import (
     KronotermTcpPacketNormalizer,
     documented_to_modbus_address,
@@ -162,34 +160,3 @@ def get_modbus_rtu_schema(defaults: Dict[str, Any] = None) -> vol.Schema:
         ),
         vol.Optional("unit_id", default=defaults.get("unit_id", 20)): vol.Coerce(int),
     })
-
-
-# This would be used to extend the existing KronotermConfigFlow class
-# by adding a step to choose connection type, then branching to either
-# cloud or modbus configuration steps.
-
-def create_user_step_with_connection_choice(original_async_step_user):
-    """
-    Decorator to modify the user step to include connection type selection.
-    
-    This is a pattern for extending the existing config_flow without
-    completely rewriting it.
-    """
-    async def async_step_user_with_choice(self, user_input=None):
-        """Handle user step with connection type choice."""
-        if user_input is not None and "connection_type" in user_input:
-            # Store connection type and move to appropriate step
-            self.connection_type = user_input["connection_type"]
-            
-            if self.connection_type == CONNECTION_TYPE_MODBUS:
-                return await self.async_step_modbus()
-            else:
-                return await original_async_step_user(self, None)
-        
-        # Show connection type selection
-        return self.async_show_form(
-            step_id="user",
-            data_schema=get_connection_type_schema(),
-        )
-    
-    return async_step_user_with_choice

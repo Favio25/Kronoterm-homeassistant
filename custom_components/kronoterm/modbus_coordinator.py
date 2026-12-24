@@ -6,7 +6,6 @@ Alternative to cloud API for local control.
 """
 
 import logging
-import asyncio
 import json
 import time
 from datetime import timedelta
@@ -123,28 +122,21 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
             _LOGGER,
             name="kronoterm_modbus_coordinator",
             config_entry=config_entry,
-            update_method=self._async_update_data_with_metrics,
             update_interval=interval,
         )
 
-    async def _async_update_data_with_metrics(self) -> Dict[str, Any]:
-        """Run a Modbus update while recording non-sensitive health metrics."""
-        started = time.monotonic()
-        try:
-            data = await self._async_update_data()
-        except Exception as err:
-            self.last_update_duration_ms = round(
-                (time.monotonic() - started) * 1000, 1
-            )
-            self.last_update_error = type(err).__name__
-            raise
-
-        self.last_update_duration_ms = round(
-            (time.monotonic() - started) * 1000, 1
-        )
+    def _record_update_success(self, started: float) -> None:
+        self.last_update_duration_ms = round((time.monotonic() - started) * 1000, 1)
         self.last_successful_update = dt_util.now()
         self.last_update_error = None
-        return data
+
+    def _record_update_error(self, started: float, err: Exception) -> None:
+        self.last_update_duration_ms = round((time.monotonic() - started) * 1000, 1)
+        self.last_update_error = type(err).__name__
+
+    async def _async_update_data_with_metrics(self) -> Dict[str, Any]:
+        """Compatibility wrapper; _async_update_data records metrics directly."""
+        return await self._async_update_data()
 
     async def async_initialize(self) -> None:
         """Initialize Modbus connection and fetch device info."""
@@ -204,7 +196,7 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
                     )
                 except Exception as e:
                     _LOGGER.error("Could not load register map: %s", e)
-                    raise UpdateFailed(f"Failed to load register map: {e}")
+                    raise UpdateFailed(f"Failed to load register map: {e}") from e
 
             # Fetch device info
             await self._fetch_device_info()
@@ -216,8 +208,13 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
 
         except Exception as err:
             _LOGGER.error("Error during Modbus initialization: %s", err)
+            if self.client is not None:
+                try:
+                    self.client.close()
+                except Exception:
+                    pass
             self._connected = False
-            raise UpdateFailed(f"Modbus initialization failed: {err}")
+            raise UpdateFailed(f"Modbus initialization failed: {err}") from err
 
     async def _detect_register_set(self) -> None:
         """Detect TT3000 vs TT4000 by probing TT4000-specific registers.
@@ -361,10 +358,29 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
 
     async def _async_update_data(self) -> Dict[str, Any]:
         """Fetch data from Modbus device."""
+        started = time.monotonic()
         _LOGGER.debug("Update data called, connected=%s", self._connected)
-        
-        if not self._connected:
-            raise UpdateFailed("Modbus client not connected")
+
+        if self.client is None:
+            err = UpdateFailed("Modbus client not initialized")
+            self._record_update_error(started, err)
+            raise err
+
+        client_connected = getattr(self.client, "connected", self._connected)
+        if not self._connected or not client_connected:
+            try:
+                connected = await self.client.connect()
+            except Exception as err:
+                self._connected = False
+                wrapped = UpdateFailed(f"Modbus reconnect failed: {err}")
+                self._record_update_error(started, wrapped)
+                raise wrapped from err
+            if not connected:
+                self._connected = False
+                err = UpdateFailed("Modbus client not connected")
+                self._record_update_error(started, err)
+                raise err
+            self._connected = True
 
         try:
             data = {}
@@ -399,7 +415,7 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
                         continue
                     
                     # Map results back to individual registers
-                    for i, reg_def in enumerate(batch_regs):
+                    for reg_def in batch_regs:
                         if reg_def.type == "Value32":
                             # For 32-bit registers, read both high and low
                             high_addr = reg_def.register32_high
@@ -444,53 +460,54 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
                 except Exception as err:
                     _LOGGER.debug("Exception reading batch at %d: %s", batch_start, err)
                     continue
-                
-                read_time = time.time() - start_time
-                _LOGGER.debug("Batch read took %.2fs for %d registers in %d batches", 
-                              read_time, len(registers_to_read), len(batches))
-                
-                # Process results
-                for reg_def, raw_value in register_values.values():
-                    precision = 2
-                    # Process based on register type
-                    if reg_def.type == "Enum":
-                        value = raw_value
-                    elif reg_def.type == "Bitmask":
-                        value = raw_value
-                    elif reg_def.type in ("Status", "Control"):
-                        value = raw_value
-                    elif reg_def.name_en in PERFORMANCE_FACTOR_NAMES:
-                        value = normalize_performance_factor(raw_value)
-                        if value is None:
-                            continue
-                    else:
-                        # Scaled numeric value (Value or Value32)
-                        if reg_def.scale and reg_def.scale != 1.0:
-                            value = round(raw_value * reg_def.scale, precision)
-                        else:
-                            value = raw_value
-                    
-                    # Normalize floats to avoid precision noise
-                    if isinstance(value, float):
-                        value = round(value, precision)
 
-                    # Store in data dict using register address as key
-                    data[reg_def.address] = {
-                        "value": value,
-                        "raw": raw_value,
-                        "name": reg_def.name_en,
-                        "unit": reg_def.unit,
-                    }
-                    
-                    # Debug logging for critical sensors
-                    if reg_def.address in [2014, 2371, 2372, 2327, 2103, 2001, 2007, 2023, 2187, 2191, 546, 553, 
-                                          2130, 2160, 2110, 2161, 2102, 2024, 2051, 2188, 2189, 2190,
-                                          2101, 2034, 2305, 2129, 2329]:  # system_temperature_correction, return_temp, reservoir_current_setpoint, solar_reservoir_setpoint, power sensors
-                        _LOGGER.debug("Register %d (%s): raw=%d, scaled=%s, scale=%s", 
-                                      reg_def.address, reg_def.name_en, raw_value, value, reg_def.scale)
+            read_time = time.time() - start_time
+            _LOGGER.debug("Batch read took %.2fs for %d registers in %d batches",
+                          read_time, len(registers_to_read), len(batches))
+
+            # Process results
+            for reg_def, raw_value in register_values.values():
+                precision = 2
+                # Process based on register type
+                if reg_def.type == "Enum":
+                    value = raw_value
+                elif reg_def.type == "Bitmask":
+                    value = raw_value
+                elif reg_def.type in ("Status", "Control"):
+                    value = raw_value
+                elif reg_def.name_en in PERFORMANCE_FACTOR_NAMES:
+                    value = normalize_performance_factor(raw_value)
+                    if value is None:
+                        continue
+                else:
+                    # Scaled numeric value (Value or Value32)
+                    if reg_def.scale and reg_def.scale != 1.0:
+                        value = round(raw_value * reg_def.scale, precision)
+                    else:
+                        value = raw_value
+                
+                # Normalize floats to avoid precision noise
+                if isinstance(value, float):
+                    value = round(value, precision)
+
+                # Store in data dict using register address as key
+                data[reg_def.address] = {
+                    "value": value,
+                    "raw": raw_value,
+                    "name": reg_def.name_en,
+                    "unit": reg_def.unit,
+                }
+                
+                # Debug logging for critical sensors
+                if reg_def.address in [2014, 2371, 2372, 2327, 2103, 2001, 2007, 2023, 2187, 2191, 546, 553,
+                                      2130, 2160, 2110, 2161, 2102, 2024, 2051, 2188, 2189, 2190,
+                                      2101, 2034, 2305, 2129, 2329]:  # system_temperature_correction, return_temp, reservoir_current_setpoint, solar_reservoir_setpoint, power sensors
+                    _LOGGER.debug("Register %d (%s): raw=%d, scaled=%s, scale=%s",
+                                  reg_def.address, reg_def.name_en, raw_value, value, reg_def.scale)
             
             if not data:
                 _LOGGER.error("No data collected from Modbus - all register reads failed")
+                self._connected = False
                 raise UpdateFailed("No data received from Modbus device")
             
             await self._async_select_thermal_scale(data)
@@ -517,14 +534,27 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
             }
             
             _LOGGER.debug("Successfully read %d registers from Modbus", len(modbus_reg_list))
+            self._record_update_success(started)
             return formatted_data
             
+        except UpdateFailed as err:
+            self._record_update_error(started, err)
+            raise
         except ModbusException as err:
             _LOGGER.error("Modbus communication error: %s", err)
-            raise UpdateFailed(f"Modbus error: {err}")
+            self._connected = False
+            try:
+                self.client.close()
+            except Exception:
+                pass
+            wrapped = UpdateFailed(f"Modbus error: {err}")
+            self._record_update_error(started, wrapped)
+            raise wrapped from err
         except Exception as err:
             _LOGGER.error("Unexpected error during Modbus update: %s", err)
-            raise UpdateFailed(f"Update failed: {err}")
+            wrapped = UpdateFailed(f"Update failed: {err}")
+            self._record_update_error(started, wrapped)
+            raise wrapped from err
 
     async def _async_select_thermal_scale(self, data: Dict[str, Any]) -> None:
         """Select once before publishing a thermal total, then retain its scale."""
@@ -617,8 +647,10 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
         for reg in sorted_regs[1:]:
             if reg.type == "Value32":
                 addr = min(reg.register32_high, reg.register32_low)
+                reg_end = max(reg.register32_high, reg.register32_low)
             else:
                 addr = reg.address
+                reg_end = reg.address
             
             last_reg = current_batch[-1]
             if last_reg.type == "Value32":
@@ -628,7 +660,7 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
             
             # Check if register fits in current batch
             gap = addr - last_addr
-            batch_span = addr - batch_start + 1
+            batch_span = reg_end - batch_start + 1
             
             if gap <= max_gap and batch_span <= max_batch and len(current_batch) < max_batch:
                 current_batch.append(reg)
@@ -798,8 +830,9 @@ class ModbusCoordinator(ModbusReadMixin, ModbusWriteMixin, DataUpdateCoordinator
             return False
 
     async def async_shutdown(self) -> None:
-        """Close Modbus connection."""
-        if self.client and self._connected:
+        """Cancel scheduled refreshes and close the Modbus connection."""
+        await super().async_shutdown()
+        if self.client is not None:
             _LOGGER.info("Closing Modbus connection")
             self.client.close()
             self._connected = False

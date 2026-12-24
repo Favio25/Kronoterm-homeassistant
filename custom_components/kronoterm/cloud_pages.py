@@ -139,8 +139,8 @@ def register_values_from_pages(data: Mapping[str, Any]) -> dict[int, float | int
     values[2129] = _nonnegative(data.get("inverter_watts"))
 
     circles = system.get("SystemData")
-    for circle in circles if isinstance(circles, list) else []:
-        circle = _mapping(circle)
+    for raw_circle in circles if isinstance(circles, list) else []:
+        circle = _mapping(raw_circle)
         address = CIRCLE_MODES.get(_integer(circle.get("circle_id")))
         mode = _integer(circle.get("circle_mode"))
         if address is not None and mode in (0, 1, 2):
@@ -174,8 +174,8 @@ def raw_registers(main: Any) -> dict[int, dict]:
     """Keep valid, unique raw rows and their metadata for fallback."""
     rows = successful_page(main).get("ModbusReg")
     registers = {}
-    for row in rows if isinstance(rows, list) else ():
-        row = _mapping(row)
+    for raw_row in rows if isinstance(rows, list) else ():
+        row = _mapping(raw_row)
         address = _integer(row.get("address"))
         if address is not None and row.get("value") not in (None, ""):
             registers.setdefault(address, {**row, "address": address})
@@ -212,7 +212,7 @@ def portal_time(page: Any) -> datetime | None:
         return None
 
 
-def inverter_sample(payload: Any, now: datetime) -> float | None:
+def inverter_sample(payload: Any, now: datetime, *, hour_offset: int = 0) -> float | None:
     """Use only the last measured watt sample of the requested portal hour."""
     trend = _mapping(successful_page(payload).get("trend_data"))
     times, watts = trend.get("x"), trend.get("V29")
@@ -227,5 +227,5 @@ def inverter_sample(payload: Any, now: datetime) -> float | None:
     seconds = _number(times[-1])
     if seconds is None or not 0 <= seconds < 3600:
         return None
-    age = now.minute * 60 + now.second - seconds
+    age = now.minute * 60 + now.second - (seconds + hour_offset * 3600)
     return _nonnegative(watts[-1]) if 0 <= age <= 180 else None

@@ -6,10 +6,6 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "sensor",
-    "binary_sensor",
-    "number",
-    "climate",
     "recorder"
   ],
   "documentation": "https://github.com/Favio25/kronoterm-homeassistant",
@@ -19,5 +15,5 @@
   "requirements": [
     "pymodbus>=3.5.0"
   ],
-  "version": "1.7.5"
+  "version": "1.7.6"
 }

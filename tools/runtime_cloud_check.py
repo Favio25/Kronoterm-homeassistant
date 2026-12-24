@@ -54,7 +54,8 @@ def sample():
     }
     for zone in ("loop1", "loop2", "dhw", "reservoir"):
         data[zone] = {"TemperaturesAndConfig": config, "HeatingCircleData": {
-            "circle_temp": "42", "circle_mode": 2, "circle_eco_offset": -1.5,
+            "circle_temp": "42", "circle_calc_temp": "40.5",
+            "circle_mode": 2, "circle_eco_offset": -1.5,
             "circle_comfort_offset": 0, "circle_termo_temp": "22.9",
             "circle_KT_thermostat_active": int(zone == "loop2"),
         }}
@@ -95,18 +96,21 @@ async def check(hass):
         c.async_set_updated_data(await c._async_update_data_with_metrics())
 
     await poll()
+    assert c.last_update_duration_ms is not None
+    assert c.last_successful_update is not None
+    assert c.last_update_error is None
     await c._async_fetch_info_once()
     entities = {}
     counts = {}
     properties = {
         "sensor": ("native_value",), "number": ("native_value",), "text": ("native_value",),
         "binary_sensor": ("is_on",), "switch": ("is_on",), "select": ("current_option",),
-        "climate": ("hvac_mode", "preset_mode", "current_temperature", "target_temperature"),
+        "climate": ("hvac_mode", "preset_mode", "native_current_temperature", "native_target_temperature"),
     }
     for platform in PLATFORMS:
         module = import_module(f"custom_components.kronoterm.{platform}")
         items = []
-        await module.async_setup_entry(hass, entry, lambda batch, **kw: items.extend(batch))
+        await module.async_setup_entry(hass, entry, lambda batch, _items=items, **kw: _items.extend(batch))
         counts[platform] = len(items)
         assert items and len({e.unique_id for e in items}) == len(items), platform
         for entity in items:
@@ -130,6 +134,7 @@ async def check(hass):
         "operating_hours_compressor_dhw": 4617, "operating_hours_additional_source_1": 4,
         "compressor_activations_heating": 9635, "compressor_activations_cooling": 0,
         "activations_boiler": 5084, "activations_defrost": 6,
+        "loop_1_current_setpoint": 40.5, "dhw_current_setpoint": 40.5,
     }.items():
         assert sensor(name).available and sensor(name).native_value == value, name
     assert sensor("hp_outlet_temperature").unique_id == "test_kronoterm_hp_outlet_temperature"
@@ -140,7 +145,15 @@ async def check(hass):
     assert entities["number", "loop_1_eco_offset"].native_value == -1.5
     assert entities["number", "dhw_comfort_offset"].native_value == 0
     loop = entities["climate", "loop_1_temperature"]
+    dhw_climate = entities["climate", "dhw_temperature"]
+    reservoir_climate = entities["climate", "reservoir_temperature"]
     assert loop.hvac_mode == "heat" and loop.preset_mode == "AUTO"
+    assert dhw_climate.hvac_mode == "heat" and reservoir_climate.hvac_mode == "heat"
+    assert loop.native_temperature_unit == "°C"
+    for (platform, _key), entity in entities.items():
+        if platform == "climate":
+            for attr in ("current_temperature", "target_temperature", "temperature_unit"):
+                assert attr not in type(entity).__dict__, (type(entity).__name__, attr)
     for name in ("cop_value", "scop_value", "hp_load", "current_heating_cooling_capacity",
                  "electrical_energy_heating_dhw", "heating_energy_heating_dhw"):
         assert not sensor(name).available and sensor(name).native_value is None, name
@@ -148,12 +161,21 @@ async def check(hass):
     assert not diag["raw_register_list_available"] and 2104 in diag["direct_cloud_addresses"]
 
     pages["system_data"]["SystemData"][1]["circle_mode"] = 0
+    pages["dhw"]["HeatingCircleData"]["circle_mode"] = 0
+    pages["reservoir"]["HeatingCircleData"]["circle_mode"] = 0
     pages["system_data"]["TemperaturesAndConfig"].update(error=3, defrost_on=1)
     pages["operating_hours"] = UpdateFailed("mock timeout")
     pages["hourly_power"] = UpdateFailed("mock timeout")
     await poll()
     assert "timeline" not in requests
+    assert "loop2" in requests
+    assert "loop3" not in requests
+    assert "loop4" not in requests
+    assert "pool" not in requests
+    assert sensor("loop_1_current_setpoint").native_value is None
     assert loop.hvac_mode == "off" and loop.preset_mode == "OFF"
+    assert dhw_climate.hvac_mode == "off" and dhw_climate.preset_mode == "OFF"
+    assert reservoir_climate.hvac_mode == "off" and reservoir_climate.preset_mode == "OFF"
     assert sensor("error_warning").native_value == "notice"
     assert entities["binary_sensor", "defrost_status"].is_on
     assert not sensor("activations_boiler").available
@@ -180,12 +202,15 @@ async def check(hass):
 
     pages["main"] = {"result": "failure"}
     pages["shortcuts"] = pages["main_settings"] = UpdateFailed("mock timeout")
+    pages["consumption"] = UpdateFailed("mock timeout")
     pages["timeline"] = {"SystemConfiguration": {"measured_inverter_power_enabled": 0}}
     c._has_inverter_power = None
     await poll()
     assert "timeline" in requests and "hourly_power" not in requests
     assert not sensor("system_pressure_setting").available
     assert not sensor("hp_outlet_temperature").available
+    assert sensor("energy_heating").native_value is None
+    assert sensor("energy_combined").native_value is None
     assert entities["select", "operational_mode"].current_option is None
     for (platform, key), entity in entities.items():
         if platform == "switch":

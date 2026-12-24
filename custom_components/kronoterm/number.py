@@ -86,7 +86,7 @@ class KronotermOffsetNumber(KronotermModbusBase, NumberEntity):
         self._attr_native_min_value = min_value
         self._attr_native_max_value = max_value
         self._attr_native_step = 0.1
-        self._attr_unit_of_measurement = "°C"
+        self._attr_native_unit_of_measurement = "°C"
         self._attr_mode = NumberMode.BOX
 
     def _process_value(self, raw_value: Any) -> Optional[float]:
@@ -132,7 +132,7 @@ class KronotermDHWOffsetNumber(CoordinatorEntity, NumberEntity):
 
     _attr_has_entity_name = True
     _attr_native_step = 0.1
-    _attr_unit_of_measurement = "°C"
+    _attr_native_unit_of_measurement = "°C"
     _attr_mode = NumberMode.BOX
 
     def __init__(self, coordinator: DataUpdateCoordinator, entry: ConfigEntry, name: str, data_key: str, set_method: str):
@@ -151,7 +151,7 @@ class KronotermDHWOffsetNumber(CoordinatorEntity, NumberEntity):
         if not self.coordinator.data:
             return None
         raw = (
-            self.coordinator.data.get("main", {})
+            ((self.coordinator.data or {}).get("main") or {})
             .get("BasicData", {})
             .get(self._data_key)
         )
@@ -184,7 +184,7 @@ class KronotermMainOffsetNumber(CoordinatorEntity, NumberEntity):
     _attr_native_min_value = -4.0
     _attr_native_max_value = 4.0
     _attr_native_step = 1.0
-    _attr_unit_of_measurement = "°C"
+    _attr_native_unit_of_measurement = "°C"
     _attr_icon = "mdi:thermometer-plus"
     _attr_mode = NumberMode.BOX
 
@@ -209,7 +209,7 @@ class KronotermMainOffsetNumber(CoordinatorEntity, NumberEntity):
         
         if self._is_modbus:
             # Modbus: Read from register 2014
-            modbus_list = self.coordinator.data.get("main", {}).get("ModbusReg", [])
+            modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
             for reg in modbus_list:
                 if reg.get("address") == 2014:
                     raw_value = reg.get("value")
@@ -223,7 +223,7 @@ class KronotermMainOffsetNumber(CoordinatorEntity, NumberEntity):
             return None
         else:
             # Cloud API: Read from AdvancedSettings
-            settings_data = self.coordinator.data.get("main_settings", {})
+            settings_data = (self.coordinator.data or {}).get("main_settings") or {}
             if not settings_data:
                 return None
 
@@ -247,13 +247,11 @@ class KronotermMainOffsetNumber(CoordinatorEntity, NumberEntity):
         if self._is_modbus:
             # Modbus: Write to register 2014
             # Register expects integer (scale x 1°C)
-            register_value = int(value)
+            register_value = int(round(value))
             
             if hasattr(self.coordinator, 'write_register_by_address'):
                 success = await self.coordinator.write_register_by_address(2014, register_value)
-                if success:
-                    await self.coordinator.async_request_refresh()
-                else:
+                if not success:
                     _LOGGER.error("Failed to write system temperature offset to register 2014")
             else:
                 _LOGGER.error("Coordinator missing write_register_by_address method")
@@ -262,73 +260,6 @@ class KronotermMainOffsetNumber(CoordinatorEntity, NumberEntity):
             success = await self.coordinator.async_set_main_temp_offset(value)
             if not success:
                 _LOGGER.error("Failed to set main temperature offset via cloud API")
-
-
-# ---------------------------------------
-# GENERIC MODBUS WRITABLE NUMBER
-# ---------------------------------------
-class KronotermModbusNumber(KronotermModbusBase, NumberEntity):
-    """Generic writable Modbus register number entity."""
-    
-    def __init__(
-        self,
-        coordinator: DataUpdateCoordinator,
-        address: int,
-        name: str,
-        min_value: float,
-        max_value: float,
-        step: float,
-        unit: Optional[str],
-        device_info: dict,
-        scale: float = 1.0,
-        icon: Optional[str] = None,
-    ) -> None:
-        super().__init__(coordinator, address, name, device_info)
-        self._scale = scale
-        self._attr_native_min_value = min_value
-        self._attr_native_max_value = max_value
-        self._attr_native_step = step
-        self._attr_native_unit_of_measurement = unit
-        self._attr_icon = icon
-        self._attr_mode = NumberMode.BOX
-        self._unique_id = f"{coordinator.config_entry.entry_id}_{DOMAIN}_modbus_number_{address}"
-    
-    @property
-    def unique_id(self) -> str:
-        return self._unique_id
-    
-    @property
-    def native_value(self) -> Optional[float]:
-        """Get current value from Modbus."""
-        raw_value = self._get_modbus_value()
-        if raw_value is None:
-            return None
-        
-        try:
-            val = float(raw_value)
-            if self._scale != 1.0:
-                val *= self._scale
-            return round(val, 2)
-        except (ValueError, TypeError):
-            return None
-    
-    async def async_set_native_value(self, value: float) -> None:
-        """Write value to Modbus register."""
-        # Convert to register value (apply inverse scaling)
-        register_value = int(value / self._scale) if self._scale != 1.0 else int(value)
-        
-        _LOGGER.info("Setting %s (register %d) to %.1f (raw: %d)", 
-                    self._name_key, self._address, value, register_value)
-        
-        # Write via coordinator
-        if hasattr(self._coordinator, 'write_register_by_address'):
-            success = await self._coordinator.write_register_by_address(self._address, register_value)
-            if success:
-                await self._coordinator.async_request_refresh()
-            else:
-                _LOGGER.error("Failed to write register %d", self._address)
-        else:
-            _LOGGER.error("Coordinator missing write_register_by_address method")
 
 
 # ---------------------------------------
@@ -344,16 +275,16 @@ class CoordinatorUpdateIntervalNumber(NumberEntity):
     _attr_native_max_value = 600    # 10 minutes maximum
     _attr_native_step = 5           # 5 second increments
     _attr_mode = NumberMode.BOX
-    _attr_unit_of_measurement = "s"
+    _attr_native_unit_of_measurement = "s"
 
     def __init__(self, coordinator):
         self._coordinator = coordinator
         self._attr_has_entity_name = True
         self._attr_translation_key = "update_interval"
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_update_interval"
-        self._attr_native_min_value = (
-            5 if getattr(coordinator, "system_type", None) == "modbus" else 30
-        )
+        is_modbus = getattr(coordinator, "system_type", None) == "modbus"
+        self._attr_native_min_value = 5 if is_modbus else 30
+        self._attr_native_max_value = 600 if is_modbus else 3600
 
     @property
     def device_info(self):
@@ -367,7 +298,8 @@ class CoordinatorUpdateIntervalNumber(NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         seconds = max(
-            int(self._attr_native_min_value), min(int(value), 600)
+            int(self._attr_native_min_value),
+            min(int(value), int(self._attr_native_max_value)),
         )
         _LOGGER.info("User set coordinator update interval to %s seconds", seconds)
 
@@ -424,7 +356,12 @@ async def async_setup_entry(
         return
 
     # 1) Create standard Modbus offset entities
+    is_modbus = getattr(coordinator, "system_type", None) == "modbus" or (
+        hasattr(coordinator, "register_map") and coordinator.register_map is not None
+    )
     for config in OFFSET_CONFIGS:
+        if config.page == 0 and not is_modbus:
+            continue
         is_installed = getattr(coordinator, config.install_flag, False)
         is_available = config.address in available_addresses
         

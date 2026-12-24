@@ -6,7 +6,6 @@ Extracted from modbus_coordinator.py for better organization.
 """
 
 import logging
-from typing import Optional
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,37 +19,7 @@ class ModbusWriteMixin:
     - self.unit_id (int)
     - self._connected (bool)
     - self.write_register_by_address(address, value) method
-    - self.data (dict) - coordinator data
-    - self.async_set_updated_data(data) method
     """
-
-    def _optimistic_update_register(self, address: int, value: int) -> None:
-        """Optimistically update coordinator data after a successful write.
-        
-        This updates the UI immediately without waiting for the next poll.
-        
-        Args:
-            address: Register address that was written
-            value: New value that was written
-        """
-        if not self.data or "main" not in self.data:
-            return
-        
-        modbus_reg_list = self.data.get("main", {}).get("ModbusReg", [])
-        for reg in modbus_reg_list:
-            if reg.get("address") == address:
-                # Update BOTH value and raw (switches read from raw!)
-                old_value = reg.get("value")
-                old_raw = reg.get("raw")
-                reg["value"] = value
-                reg["raw"] = value  # Switches read from raw!
-                _LOGGER.debug(
-                    "Optimistically updated register %d: value %s -> %s, raw %s -> %s",
-                    address, old_value, value, old_raw, value
-                )
-                # Trigger coordinator update event to refresh entity states
-                self.async_set_updated_data(self.data)
-                return
 
     async def async_write_register(self, address: int, temperature: float) -> bool:
         """Write a temperature value to a Modbus register.
@@ -131,6 +100,8 @@ class ModbusWriteMixin:
         # Map page + param_name to Modbus register
         offset_map = {
             # (page, param_name): register_address
+            (0, "hp_eco_offset"): 2040,          # Heat pump eco
+            (0, "hp_comfort_offset"): 2041,      # Heat pump comfort
             (5, "circle_eco_offset"): 2047,      # Loop 1 eco
             (5, "circle_comfort_offset"): 2048,  # Loop 1 comfort
             (6, "circle_eco_offset"): 2057,      # Loop 2 eco
@@ -193,7 +164,7 @@ class ModbusWriteMixin:
             5: 2042,  # Loop 1
             6: 2052,  # Loop 2
             7: 2062,  # Loop 3
-            8: 2072,  # Loop 4
+            8: getattr(self, "loop4_operation_mode_address", 2072),  # Loop 4
             9: 2026,  # DHW operation
             10: 2081, # Pool operation mode
         }

@@ -5,7 +5,7 @@ import json
 import random
 import time
 from datetime import date, datetime, time as datetime_time, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional
 
 from aiohttp.client_exceptions import ClientError, ClientResponseError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -28,6 +28,7 @@ from .cloud_pages import (
 from .cloud_auth import (
     AUTH_MODE_WEB,
     async_authenticate_cloud,
+    basic_auth_header,
 )
 from .identifiers import (
     ENERGY_DATA_KEYS,
@@ -61,8 +62,6 @@ from .const import (
     REQUEST_TIMEOUT,
     MAX_RETRY_ATTEMPTS,
     RETRY_DELAY_BASE,
-    SHORTCUT_DELAY_DEFAULT,
-    SHORTCUT_DELAY_STATE,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,8 +85,8 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
         if not self.username or not self.password:
             _LOGGER.error("No username/password found in config entry! Authentication will fail.")
         
-        # Store Basic Auth object to send with EVERY request
-        self.auth = aiohttp.BasicAuth(self.username, self.password)
+        # Pre-encoded Basic Auth header sent only when not using a web session cookie
+        self._basic_auth_header = basic_auth_header(self.username, self.password)
         # Login mode: legacy basic-auth (default) or web session cookie
         self._use_web_session = False
         self.auth_mode: str | None = None
@@ -112,11 +111,12 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
             _LOGGER,
             name=f"kronoterm_coordinator_{config_entry.entry_id}",
             config_entry=config_entry,
-            update_method=self._async_update_data_with_metrics,
             update_interval=interval,
         )
 
         self._session_valid = False
+        self._auth_lock = asyncio.Lock()
+        self._auth_generation = 0
         self.shared_device_info: Dict[str, Any] = {}
         # Feature flags
         self.reservoir_installed = False
@@ -129,24 +129,18 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
         self.tap_water_installed = False
         self.system_type = config_entry.data.get("system_type", "cloud")
 
-    async def _async_update_data_with_metrics(self) -> Dict[str, Any]:
-        """Run an update while recording non-sensitive health metrics."""
-        started = time.monotonic()
-        try:
-            data = await self._async_update_data()
-        except Exception as err:
-            self.last_update_duration_ms = round(
-                (time.monotonic() - started) * 1000, 1
-            )
-            self.last_update_error = type(err).__name__
-            raise
-
-        self.last_update_duration_ms = round(
-            (time.monotonic() - started) * 1000, 1
-        )
+    def _record_update_success(self, started: float) -> None:
+        self.last_update_duration_ms = round((time.monotonic() - started) * 1000, 1)
         self.last_successful_update = dt_util.now()
         self.last_update_error = None
-        return data
+
+    def _record_update_error(self, started: float, err: Exception) -> None:
+        self.last_update_duration_ms = round((time.monotonic() - started) * 1000, 1)
+        self.last_update_error = type(err).__name__
+
+    async def _async_update_data_with_metrics(self) -> Dict[str, Any]:
+        """Compatibility wrapper; _async_update_data records metrics directly."""
+        return await self._async_update_data()
 
     async def async_initialize(self) -> None:
         """Initialize: Verify auth, then fetch info."""
@@ -174,6 +168,7 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
         self._use_web_session = mode == AUTH_MODE_WEB
         self.auth_mode = mode
         self._session_valid = True
+        self._auth_generation += 1
         _LOGGER.info("Kronoterm Cloud authentication succeeded using %s mode", mode)
 
     def _get_headers(self, use_web_session: bool | None = None) -> Dict[str, str]:
@@ -187,20 +182,23 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
     async def _request_with_retries(self, method: str, query_params: Dict[str, str], form_data=None, attempts=MAX_RETRY_ATTEMPTS) -> Optional[Dict[str, Any]]:
         """HTTP request with retries."""
         for attempt_idx in range(attempts):
+            auth_generation = self._auth_generation
             try:
                 timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
                 page_cookies = self._get_page_cookies(query_params)
-                headers = self._get_headers()
+                headers = dict(self._get_headers())
+                if not self._use_web_session and self._basic_auth_header:
+                    headers["Authorization"] = self._basic_auth_header
 
                 if method.upper() == "GET":
                     async with self.session.get(
-                        self.base_url, auth=self.auth if not self._use_web_session else None, params=query_params,
+                        self.base_url, params=query_params,
                         headers=headers, cookies=page_cookies, timeout=timeout
                     ) as response:
                         return await self._process_response(response, "GET", query_params)
                 else:
                     async with self.session.post(
-                        self.base_url, auth=self.auth if not self._use_web_session else None, params=query_params, data=form_data,
+                        self.base_url, params=query_params, data=form_data,
                         headers=headers, cookies=page_cookies, timeout=timeout
                     ) as response:
                         return await self._process_response(response, "POST", query_params)
@@ -219,8 +217,10 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
                     type(err).__name__,
                 )
                 if isinstance(err, ClientResponseError) and err.status in (401, 403):
-                    _LOGGER.warning("Auth failure. Re-initializing connection.")
-                    await self._perform_login()
+                    async with self._auth_lock:
+                        if self._auth_generation == auth_generation:
+                            _LOGGER.warning("Auth failure. Re-initializing connection.")
+                            await self._perform_login()
                     continue
                 if attempt_idx < attempts - 1:
                     delay = min(RETRY_DELAY_BASE * (2**attempt_idx), 10)
@@ -263,6 +263,15 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
         except json.JSONDecodeError as e:
             raise UpdateFailed(f"Invalid JSON response for {method} {query_params}") from e
             
+    async def async_shutdown(self) -> None:
+        """Cancel scheduled refreshes and detach the per-entry HTTP session."""
+        await super().async_shutdown()
+        session = getattr(self, "session", None)
+        if session is not None and not getattr(session, "closed", True):
+            detach = getattr(session, "detach", None)
+            if callable(detach):
+                detach()
+
     async def _async_update_data(self) -> Dict[str, Any]:
         """Main update loop. Overridden by subclasses."""
         raise NotImplementedError
@@ -282,6 +291,7 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
         self.previous_day_energy_date = None
         self._register_list_missing = False
         self._has_inverter_power: bool | None = None
+        self._info_loaded = False
 
     async def _fetch_inverter_power(self, system_data: Any) -> float | None:
         """Read measured inverter watts only on units advertising that series."""
@@ -305,14 +315,25 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
             graph = await self._request_with_retries(
                 "POST", self.api_queries_get["hourly_power"], form, attempts=1
             )
-            return inverter_sample(graph, now)
+            sample = inverter_sample(graph, now)
+            if sample is None and now.minute < 3:
+                prev = now - timedelta(hours=1)
+                prev_form = [
+                    ("year", str(prev.year)), ("d1", str(prev.timetuple().tm_yday)),
+                    ("d2", str(prev.hour)), ("type", "hour"), ("aValues[]", "29"),
+                ]
+                prev_graph = await self._request_with_retries(
+                    "POST", self.api_queries_get["hourly_power"], prev_form, attempts=1
+                )
+                sample = inverter_sample(prev_graph, now, hour_offset=-1)
+            return sample
         except (UpdateFailed, ClientError, asyncio.TimeoutError):
             _LOGGER.debug("Hourly inverter reading unavailable")
             return None
 
     async def _fetch_consumption(self, day_offset: int = 0) -> Optional[Dict[str, Any]]:
         """Fetch daily consumption using year + day-of-year params."""
-        target = datetime.now().date() + timedelta(days=day_offset)
+        target = dt_util.now().date() + timedelta(days=day_offset)
         form = CONSUMPTION_FORM_BASE + [
             ("year", str(target.year)),
             ("d1", str(target.timetuple().tm_yday)),
@@ -381,6 +402,7 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
             self.loop3_installed = bool(temp_config.get("circle_3_installed", 0))
             self.loop4_installed = bool(temp_config.get("circle_4_installed", 0))
             self.tap_water_installed = bool(temp_config.get("tap_water_installed", 0))
+            self._info_loaded = True
         except Exception as e:
             _LOGGER.error("Failed to fetch 'info' data: %s", e)
             raise
@@ -406,11 +428,21 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
             _LOGGER.info("Kronoterm Cloud returns the register list again")
         self._register_list_missing = missing
 
-    async def _async_update_data(self) -> Dict[str, Any]:
-        if not self._session_valid:
-            await self._perform_login()
+    async def async_shutdown(self) -> None:
+        """Cancel scheduled refreshes and detach the per-entry HTTP session."""
+        await super().async_shutdown()
+        session = getattr(self, "session", None)
+        if session is not None and not getattr(session, "closed", True):
+            detach = getattr(session, "detach", None)
+            if callable(detach):
+                detach()
 
+    async def _async_update_data(self) -> Dict[str, Any]:
+        started = time.monotonic()
         try:
+            if not self._session_valid:
+                await self._perform_login()
+
             data = {}
             # 1. Main & Shortcuts
             results = await asyncio.gather(
@@ -425,17 +457,25 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
 
             # 2. Loops/DHW/Reservoir. These pages are optional depending on
             # the installation, so one failure must not discard every result.
+            info_loaded = getattr(self, "_info_loaded", False)
             page_keys = (
                 "loop1",
-                "loop2",
                 "dhw",
                 "reservoir",
-                "loop3",
-                "loop4",
-                "pool",
                 "main_settings",
                 "system_data",
             )
+            optional_zone_pages = (
+                ("loop2", "loop2_installed"),
+                ("loop3", "loop3_installed"),
+                ("loop4", "loop4_installed"),
+                ("pool", "pool_installed"),
+            )
+            for key, flag in optional_zone_pages:
+                if not info_loaded or getattr(self, flag, False):
+                    page_keys += (key,)
+                else:
+                    data[key] = None
             if not all(address in raw for address in OPERATING_HOURS.values()):
                 page_keys += ("operating_hours",)
             loop_results = await asyncio.gather(
@@ -445,12 +485,18 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
                 ),
                 return_exceptions=True,
             )
-            for key, result in zip(page_keys, loop_results):
+            for key, result in zip(page_keys, loop_results, strict=True):
                 if isinstance(result, Exception):
                     _LOGGER.warning("Unable to fetch optional Cloud page %s: %s", key, result)
                     data[key] = None
                 else:
                     data[key] = result
+
+            if not any(
+                isinstance(data.get(key), dict)
+                for key in ("main", "shortcuts", *page_keys)
+            ):
+                raise UpdateFailed("Unable to reach Kronoterm Cloud")
 
             if 2129 not in raw:
                 data["inverter_watts"] = await self._fetch_inverter_power(data["system_data"])
@@ -490,9 +536,15 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
                 
             # Refresh finalized totals without overwriting recorder-owned statistics
             await self._sync_previous_day_statistics()
+            self._record_update_success(started)
             return data
+        except UpdateFailed as err:
+            self._record_update_error(started, err)
+            raise
         except Exception as err:
-            raise UpdateFailed(f"Main update failed: {err}") from err
+            wrapped = UpdateFailed(f"Main update failed: {err}")
+            self._record_update_error(started, wrapped)
+            raise wrapped from err
 
     # Setter methods for Main Cloud (kept from original class)
     async def async_acknowledge_alarm(self) -> bool:
@@ -501,7 +553,8 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
 
     async def _async_set_page_parameter(self, page: int, param_name: str, param_value: str) -> bool:
         query_key = PAGE_TO_SET_QUERY_KEY.get(page)
-        if not query_key: return False
+        if not query_key:
+            return False
         form_data = [("param_name", param_name), ("param_value", param_value), ("page", str(page))]
         return await self._send_set_request(query_key, form_data)
 
@@ -558,7 +611,7 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
         _LOGGER.info("Setting main temperature offset to %.1f via cloud API", value)
         form_data = [
             ("param_name", "main_temp"),
-            ("param_value", str(int(value))),
+            ("param_value", str(int(round(value)))),
             ("page", "-1"),
         ]
         result = await self._send_set_request("main_settings", form_data)
@@ -970,11 +1023,21 @@ class KronotermDHWCoordinator(KronotermBaseCoordinator):
             "sw_version": "Unknown",
         }
 
-    async def _async_update_data(self) -> Dict[str, Any]:
-        if not self._session_valid:
-            await self._perform_login()
+    async def async_shutdown(self) -> None:
+        """Cancel scheduled refreshes and detach the per-entry HTTP session."""
+        await super().async_shutdown()
+        session = getattr(self, "session", None)
+        if session is not None and not getattr(session, "closed", True):
+            detach = getattr(session, "detach", None)
+            if callable(detach):
+                detach()
 
+    async def _async_update_data(self) -> Dict[str, Any]:
+        started = time.monotonic()
         try:
+            if not self._session_valid:
+                await self._perform_login()
+
             data = {}
             # Fetch Main (Basic Data) and Shortcuts
             results = await asyncio.gather(
@@ -985,14 +1048,23 @@ class KronotermDHWCoordinator(KronotermBaseCoordinator):
             
             data["main"] = results[0] if not isinstance(results[0], Exception) else None
             data["shortcuts"] = results[1] if not isinstance(results[1], Exception) else None
+
+            if not isinstance(data["main"], dict) and not isinstance(data["shortcuts"], dict):
+                raise UpdateFailed("Unable to reach Kronoterm DHW Cloud")
             
             # Nullify others to be safe
             for key in ["loop1", "loop2", "dhw", "reservoir", "loop3", "loop4", "pool", "main_settings", "system_data", "info", "consumption"]:
                 data[key] = None
                 
+            self._record_update_success(started)
             return data
+        except UpdateFailed as err:
+            self._record_update_error(started, err)
+            raise
         except Exception as err:
-            raise UpdateFailed(f"DHW update failed: {err}") from err
+            wrapped = UpdateFailed(f"DHW update failed: {err}")
+            self._record_update_error(started, wrapped)
+            raise wrapped from err
 
     # Setter methods for DHW
     async def async_set_temperature(self, page: int, new_temp: float) -> bool:

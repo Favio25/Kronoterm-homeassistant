@@ -5,6 +5,12 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback, HomeAssistant
 from homeassistant.const import CONF_USERNAME, CONF_PASSWORD, CONF_HOST, CONF_PORT
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .const import (
     DOMAIN, 
@@ -38,6 +44,17 @@ from .identifiers import cloud_config_unique_id, modbus_config_unique_id
 _LOGGER = logging.getLogger(__name__)
 
 SENSITIVE_KEYS = [CONF_USERNAME, CONF_PASSWORD]
+PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def _options_without_credentials(options: dict) -> dict:
+    """Return a copy of config entry options with credentials removed."""
+    return {
+        key: value
+        for key, value in options.items()
+        if key not in (CONF_USERNAME, CONF_PASSWORD)
+    }
+
 
 def sanitize_user_input(user_input: dict) -> dict:
     """
@@ -48,7 +65,11 @@ def sanitize_user_input(user_input: dict) -> dict:
         for key, value in user_input.items()
     }
 
-async def validate_credentials(data: dict, preferred_type: str = "auto") -> tuple[str | None, str | None]:
+async def validate_credentials(
+    data: dict,
+    preferred_type: str = "auto",
+    hass: HomeAssistant | None = None,
+) -> tuple[str | None, str | None]:
     """
     Validate the credentials by attempting a lightweight API call.
     Returns (error_code, system_type) on failure/success.
@@ -80,16 +101,31 @@ async def validate_credentials(data: dict, preferred_type: str = "auto") -> tupl
             "Origin": "https://cloud.kronoterm.com",
             "User-Agent": "Mozilla/5.0",
         }
-        async with aiohttp.ClientSession() as session:
-            mode = await async_authenticate_cloud(
-                session,
-                base_url=base_url,
-                menu_params=menu_params,
-                basic_headers=basic_headers,
-                web_headers=web_headers,
-                username=username,
-                password=password,
-            )
+        if hass is not None:
+            session = async_create_clientsession(hass, auto_cleanup=False)
+            try:
+                mode = await async_authenticate_cloud(
+                    session,
+                    base_url=base_url,
+                    menu_params=menu_params,
+                    basic_headers=basic_headers,
+                    web_headers=web_headers,
+                    username=username,
+                    password=password,
+                )
+            finally:
+                session.detach()
+        else:
+            async with aiohttp.ClientSession() as session:
+                mode = await async_authenticate_cloud(
+                    session,
+                    base_url=base_url,
+                    menu_params=menu_params,
+                    basic_headers=basic_headers,
+                    web_headers=web_headers,
+                    username=username,
+                    password=password,
+                )
         return mode is not None
 
     async def _try_main() -> bool:
@@ -125,6 +161,13 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.modbus_transport = MODBUS_TRANSPORT_TCP
         self.reconfig_entry = None
 
+    def _is_unique_id_taken(self, unique_id: str, ignore_entry_id: str) -> bool:
+        """Return True if another config entry already uses unique_id."""
+        return any(
+            other.unique_id == unique_id and other.entry_id != ignore_entry_id
+            for other in self.hass.config_entries.async_entries(DOMAIN)
+        )
+
     async def async_step_user(self, user_input: dict | None = None):
         """Handle a flow initialized by the user - choose connection type."""
         _LOGGER.debug("Starting user step in KronotermConfigFlow")
@@ -156,7 +199,9 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             
             preferred_type = user_input.get("cloud_type", "auto")
             # Validate credentials
-            error_code, system_type = await validate_credentials(user_input, preferred_type)
+            error_code, system_type = await validate_credentials(
+                user_input, preferred_type, hass=self.hass
+            )
             
             if not error_code and system_type:
                 # Auth success, add connection type and create entry
@@ -183,8 +228,8 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         cloud_schema = vol.Schema({
             vol.Required(CONF_USERNAME): str,
-            vol.Required(CONF_PASSWORD): str,
-            vol.Required("cloud_type", default="dhw"): vol.In({
+            vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+            vol.Required("cloud_type", default="cloud"): vol.In({
                 "cloud": "Heating heat pump",
                 "dhw": "Sanitary water heat pump",
             }),
@@ -319,9 +364,19 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             
             preferred_type = user_input.get("cloud_type", "auto")
             # Validate credentials
-            error_code, system_type = await validate_credentials(user_input, preferred_type)
+            error_code, system_type = await validate_credentials(
+                user_input, preferred_type, hass=self.hass
+            )
             
             if not error_code and system_type:
+                new_unique_id = cloud_config_unique_id(
+                    user_input[CONF_USERNAME], system_type
+                )
+                if self._is_unique_id_taken(
+                    new_unique_id, self.reconfig_entry.entry_id
+                ):
+                    return self.async_abort(reason="already_configured")
+
                 # Auth success, update the entry
                 user_input["connection_type"] = CONNECTION_TYPE_CLOUD
                 user_input["system_type"] = system_type
@@ -344,24 +399,30 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 
                 return self.async_update_reload_and_abort(
                     self.reconfig_entry,
-                    unique_id=cloud_config_unique_id(
-                        user_input[CONF_USERNAME], system_type
-                    ),
+                    unique_id=new_unique_id,
                     data=user_input,
+                    options=_options_without_credentials(
+                        self.reconfig_entry.options
+                    ),
                     title=title,
                 )
             else:
                 errors["base"] = error_code
 
-        # Pre-fill current credentials if switching from cloud
+        # Pre-fill current username if switching from cloud (never pre-fill password)
         current_data = self.reconfig_entry.data
-        default_username = current_data.get(CONF_USERNAME, "")
-        default_password = current_data.get(CONF_PASSWORD, "")
+        current_options = self.reconfig_entry.options
+        default_username = current_options.get(
+            CONF_USERNAME, current_data.get(CONF_USERNAME, "")
+        )
+        default_cloud_type = current_data.get(
+            "cloud_type", current_data.get("system_type", "cloud")
+        )
         
         cloud_schema = vol.Schema({
             vol.Required(CONF_USERNAME, default=default_username): str,
-            vol.Required(CONF_PASSWORD, default=default_password): str,
-            vol.Required("cloud_type", default=current_data.get("cloud_type", "dhw")): vol.In({
+            vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+            vol.Required("cloud_type", default=default_cloud_type): vol.In({
                 "cloud": "Heating heat pump",
                 "dhw": "Sanitary water heat pump",
             }),
@@ -399,6 +460,17 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input["transport"] = MODBUS_TRANSPORT_TCP
             error_code = await validate_modbus_connection(user_input)
             if not error_code:
+                new_unique_id = modbus_config_unique_id(
+                    MODBUS_TRANSPORT_TCP,
+                    user_input[CONF_HOST],
+                    user_input.get(CONF_PORT, 502),
+                    user_input.get("unit_id", 20),
+                )
+                if self._is_unique_id_taken(
+                    new_unique_id, self.reconfig_entry.entry_id
+                ):
+                    return self.async_abort(reason="already_configured")
+
                 user_input["connection_type"] = CONNECTION_TYPE_MODBUS
                 await disable_mode_specific_entities(
                     self.hass,
@@ -413,12 +485,7 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 return self.async_update_reload_and_abort(
                     self.reconfig_entry,
-                    unique_id=modbus_config_unique_id(
-                        MODBUS_TRANSPORT_TCP,
-                        user_input[CONF_HOST],
-                        user_input.get(CONF_PORT, 502),
-                        user_input.get("unit_id", 20),
-                    ),
+                    unique_id=new_unique_id,
                     data=user_input,
                     title="Kronoterm Heat Pump (Modbus)",
                 )
@@ -441,6 +508,17 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input["transport"] = MODBUS_TRANSPORT_RTU
             error_code = await validate_modbus_connection(user_input)
             if not error_code:
+                new_unique_id = modbus_config_unique_id(
+                    MODBUS_TRANSPORT_RTU,
+                    user_input["serial_port"],
+                    0,
+                    user_input.get("unit_id", 20),
+                )
+                if self._is_unique_id_taken(
+                    new_unique_id, self.reconfig_entry.entry_id
+                ):
+                    return self.async_abort(reason="already_configured")
+
                 user_input["connection_type"] = CONNECTION_TYPE_MODBUS
                 await disable_mode_specific_entities(
                     self.hass,
@@ -455,12 +533,7 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 return self.async_update_reload_and_abort(
                     self.reconfig_entry,
-                    unique_id=modbus_config_unique_id(
-                        MODBUS_TRANSPORT_RTU,
-                        user_input["serial_port"],
-                        0,
-                        user_input.get("unit_id", 20),
-                    ),
+                    unique_id=new_unique_id,
                     data=user_input,
                     title="Kronoterm Heat Pump (Modbus)",
                 )
@@ -489,24 +562,30 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Validate replacement credentials and reload the Cloud entry."""
         entry = self._get_reauth_entry()
         errors: dict[str, str] = {}
-        current_username = entry.data.get(CONF_USERNAME, "")
+        current_username = entry.options.get(
+            CONF_USERNAME, entry.data.get(CONF_USERNAME, "")
+        )
         preferred_type = entry.data.get("system_type", "cloud")
 
         if user_input is not None:
             effective_data = dict(entry.data)
             effective_data.update(user_input)
             error_code, system_type = await validate_credentials(
-                effective_data, preferred_type
+                effective_data, preferred_type, hass=self.hass
             )
             if not error_code and system_type:
+                new_unique_id = cloud_config_unique_id(
+                    effective_data[CONF_USERNAME], system_type
+                )
+                if self._is_unique_id_taken(new_unique_id, entry.entry_id):
+                    return self.async_abort(reason="already_configured")
                 effective_data["connection_type"] = CONNECTION_TYPE_CLOUD
                 effective_data["system_type"] = system_type
                 return self.async_update_reload_and_abort(
                     entry,
-                    unique_id=cloud_config_unique_id(
-                        effective_data[CONF_USERNAME], system_type
-                    ),
+                    unique_id=new_unique_id,
                     data=effective_data,
+                    options=_options_without_credentials(entry.options),
                 )
             errors["base"] = error_code or "unknown"
 
@@ -517,7 +596,7 @@ class KronotermConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_USERNAME, default=current_username
                     ): str,
-                    vol.Required(CONF_PASSWORD): str,
+                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                 }
             ),
             errors=errors,
@@ -569,31 +648,40 @@ class KronotermOptionsFlowHandler(config_entries.OptionsFlow):
                 }
             )
         else:
-            username = current_options.get(
+            current_username = current_options.get(
                 CONF_USERNAME, current_data.get(CONF_USERNAME, "")
             )
+            current_password = current_options.get(
+                CONF_PASSWORD, current_data.get(CONF_PASSWORD, "")
+            )
             if user_input is not None:
+                new_username = user_input[CONF_USERNAME]
+                new_password = user_input.get(CONF_PASSWORD) or ""
+                creds_changed = (new_username != current_username) or bool(new_password)
                 effective_data = dict(current_data)
-                effective_data.update(current_options)
-                effective_data[CONF_USERNAME] = user_input[CONF_USERNAME]
-                if user_input.get(CONF_PASSWORD):
-                    effective_data[CONF_PASSWORD] = user_input[CONF_PASSWORD]
+                effective_data[CONF_USERNAME] = new_username
+                effective_data[CONF_PASSWORD] = new_password or current_password
 
-                preferred_type = current_data.get("system_type", "cloud")
-                error_code, system_type = await validate_credentials(
-                    effective_data, preferred_type
-                )
-                if not error_code and system_type:
-                    options = dict(current_options)
-                    options.update(
-                        {
-                            CONF_USERNAME: effective_data[CONF_USERNAME],
-                            CONF_PASSWORD: effective_data[CONF_PASSWORD],
-                            "scan_interval_seconds": user_input[
-                                "scan_interval_seconds"
-                            ],
-                        }
+                error_code = None
+                system_type = current_data.get("system_type", "cloud")
+                if creds_changed:
+                    preferred_type = current_data.get("system_type", "cloud")
+                    error_code, system_type = await validate_credentials(
+                        effective_data, preferred_type, hass=self.hass
                     )
+                if not error_code and system_type:
+                    if (
+                        effective_data != dict(current_data)
+                        and getattr(self, "hass", None) is not None
+                        and getattr(self.hass, "config_entries", None) is not None
+                    ):
+                        self.hass.config_entries.async_update_entry(
+                            self.config_entry, data=effective_data
+                        )
+                    options = _options_without_credentials(current_options)
+                    options["scan_interval_seconds"] = user_input[
+                        "scan_interval_seconds"
+                    ]
                     options.pop("scan_interval", None)
                     _LOGGER.debug(
                         "Cloud options saved: %s", sanitize_user_input(options)
@@ -604,8 +692,8 @@ class KronotermOptionsFlowHandler(config_entries.OptionsFlow):
 
             options_schema = vol.Schema(
                 {
-                    vol.Required(CONF_USERNAME, default=username): str,
-                    vol.Optional(CONF_PASSWORD, default=""): str,
+                    vol.Required(CONF_USERNAME, default=current_username): str,
+                    vol.Optional(CONF_PASSWORD, default=""): PASSWORD_SELECTOR,
                     vol.Required(
                         "scan_interval_seconds",
                         default=max(scan_interval_seconds, 30),
