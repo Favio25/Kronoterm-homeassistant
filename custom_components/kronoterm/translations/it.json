@@ -13,23 +13,110 @@
         "description": "Inserisci le credenziali del tuo account Kronoterm cloud",
         "data": {
           "username": "Nome Utente",
+          "password": "Password",
+          "cloud_type": "Tipo pompa di calore"
+        },
+        "data_description": {
+          "cloud_type": "Seleziona il tipo di pompa di calore"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Riconnetti Kronoterm Cloud",
+        "description": "Inserisci credenziali valide per questa connessione Kronoterm Cloud.",
+        "data": {
+          "username": "Nome utente",
           "password": "Password"
         }
       },
-      "modbus": {
+      "modbus_transport": {
+        "title": "Trasporto Modbus",
+        "description": "Scegli come Home Assistant si connette alla pompa di calore",
+        "data": {
+          "transport": "Trasporto"
+        }
+      },
+      "modbus_tcp": {
         "title": "Configurazione Modbus TCP",
-        "description": "Configura la connessione Modbus TCP locale alla tua pompa di calore",
+        "description": "Configura la connessione Modbus TCP locale alla pompa di calore",
         "data": {
           "host": "Indirizzo IP",
           "port": "Porta",
-          "unit_id": "Modbus Unit ID",
-          "model": "Modello Pompa di Calore"
+          "unit_id": "ID unità Modbus",
+          "timeout": "Timeout"
         },
         "data_description": {
-          "host": "Indirizzo IP della tua pompa di calore Kronoterm sulla rete locale",
-          "port": "Porta Modbus TCP (predefinito: 502)",
+          "host": "Indirizzo IP della pompa di calore Kronoterm nella rete locale",
+          "port": "Porta Modbus TCP (predefinita: 502)",
           "unit_id": "Indirizzo slave Modbus (predefinito: 20)",
-          "model": "Seleziona il modello della tua pompa di calore per un calcolo energetico accurato"
+          "timeout": "Timeout di connessione in secondi"
+        }
+      },
+      "modbus_rtu": {
+        "title": "Configurazione Modbus RTU",
+        "description": "Configura una connessione Modbus RTU locale alla pompa di calore",
+        "data": {
+          "serial_port": "Porta seriale",
+          "baudrate": "Velocità baud",
+          "bytesize": "Bit di dati",
+          "parity": "Parità",
+          "stopbits": "Bit di stop",
+          "timeout": "Timeout",
+          "unit_id": "ID unità Modbus"
+        }
+      },
+      "reconfigure_connection_type": {
+        "title": "Cambia tipo di connessione",
+        "description": "Connessione attuale: {current_type}. Scegli un nuovo tipo di connessione; le entità esistenti verranno mantenute.",
+        "data": {
+          "connection_type": "Tipo di connessione"
+        }
+      },
+      "reconfigure_cloud": {
+        "title": "Configurazione API Cloud",
+        "description": "Configura la connessione cloud; le entità esistenti verranno mantenute.",
+        "data": {
+          "username": "Nome utente",
+          "password": "Password",
+          "cloud_type": "Tipo pompa di calore"
+        },
+        "data_description": {
+          "cloud_type": "Seleziona il tipo di pompa di calore"
+        }
+      },
+      "reconfigure_modbus_transport": {
+        "title": "Trasporto Modbus",
+        "description": "Scegli il nuovo trasporto Modbus; le entità esistenti verranno mantenute.",
+        "data": {
+          "transport": "Trasporto"
+        }
+      },
+      "reconfigure_modbus_tcp": {
+        "title": "Configurazione Modbus TCP",
+        "description": "Configura la connessione Modbus TCP locale; le entità esistenti verranno mantenute.",
+        "data": {
+          "host": "Indirizzo IP",
+          "port": "Porta",
+          "unit_id": "ID unità Modbus",
+          "timeout": "Timeout"
+        },
+        "data_description": {
+          "host": "Indirizzo IP della pompa di calore Kronoterm nella rete locale",
+          "port": "Porta Modbus TCP (predefinita: 502)",
+          "unit_id": "Indirizzo slave Modbus (predefinito: 20)",
+          "timeout": "Timeout di connessione in secondi"
+        }
+      },
+      "reconfigure_modbus_rtu": {
+        "title": "Configurazione Modbus RTU",
+        "description": "Configura la connessione Modbus RTU locale; le entità esistenti verranno mantenute.",
+        "data": {
+          "serial_port": "Porta seriale",
+          "baudrate": "Velocità baud",
+          "bytesize": "Bit di dati",
+          "parity": "Parità",
+          "stopbits": "Bit di stop",
+          "timeout": "Timeout",
+          "unit_id": "ID unità Modbus"
         }
       }
     },
@@ -41,48 +128,8 @@
     },
     "abort": {
       "already_configured": "Il dispositivo è già configurato",
+      "reauth_successful": "Credenziali Kronoterm Cloud aggiornate correttamente",
       "reconfigure_successful": "Riconfigurazione completata. Entità preservate."
-    }
-  },
-  "reconfigure": {
-    "step": {
-      "reconfigure_connection_type": {
-        "title": "Cambia Tipo di Connessione",
-        "description": "Connessione attuale: {current_type}. Scegli un nuovo tipo di connessione (le entità verranno preservate)",
-        "data": {
-          "connection_type": "Tipo di Connessione"
-        }
-      },
-      "reconfigure_cloud": {
-        "title": "Configurazione API Cloud",
-        "description": "Configura la connessione cloud (le entità verranno preservate)",
-        "data": {
-          "username": "Nome Utente",
-          "password": "Password"
-        }
-      },
-      "reconfigure_modbus": {
-        "title": "Configurazione Modbus TCP",
-        "description": "Configura la connessione Modbus locale (le entità verranno preservate)",
-        "data": {
-          "host": "Indirizzo IP",
-          "port": "Porta",
-          "unit_id": "Modbus Unit ID",
-          "model": "Modello Pompa di Calore"
-        },
-        "data_description": {
-          "host": "Indirizzo IP della tua pompa di calore Kronoterm sulla rete locale",
-          "port": "Porta Modbus TCP (predefinito: 502)",
-          "unit_id": "Indirizzo slave Modbus (predefinito: 20)",
-          "model": "Seleziona il modello della tua pompa di calore per un calcolo energetico accurato"
-        }
-      }
-    },
-    "error": {
-      "cannot_connect": "Impossibile connettersi al dispositivo. Controlla i dettagli della connessione.",
-      "cannot_read": "Connesso ma impossibile leggere i dati dal dispositivo. Controlla l'Unit ID.",
-      "invalid_auth": "Nome utente o password non validi.",
-      "unknown": "Si è verificato un errore imprevisto. Controlla i log per i dettagli."
     }
   },
   "options": {
@@ -93,10 +140,11 @@
         "data": {
           "username": "Nome Utente",
           "password": "Password",
-          "scan_interval": "Intervallo di Scansione (minuti)",
+          "scan_interval_seconds": "Intervallo di aggiornamento (secondi)",
           "thermal_energy_multiplier": "Moltiplicatore energia termica"
         },
         "data_description": {
+          "password": "Lascia vuoto per mantenere la password Cloud attuale.",
           "thermal_energy_multiplier": "auto rileva il fattore tramite SCOP; in alternativa scegliere 0.1 o 1.0. La modifica può influire sulle statistiche energetiche."
         }
       }
@@ -109,6 +157,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "main_pump_status": {
+        "name": "Pompa di circolazione principale"
+      },
       "circulation_loop_1": {
         "name": "Circuito di Circolazione 1"
       },
@@ -121,8 +172,26 @@
       "circulation_loop_4": {
         "name": "Circuito di Circolazione 4"
       },
+      "circulation_pump": {
+        "name": "Pompa di circolazione"
+      },
+      "dhw_circulation_pump": {
+        "name": "Pompa circolazione ACS"
+      },
       "circulation_dhw": {
         "name": "Circolazione ACS"
+      },
+      "defrost_status": {
+        "name": "Stato sbrinamento"
+      },
+      "reserve_source_status": {
+        "name": "Stato fonte di riserva"
+      },
+      "alternative_source_status": {
+        "name": "Stato fonte alternativa"
+      },
+      "alternative_source_pump": {
+        "name": "Pompa fonte alternativa"
       },
       "additional_source": {
         "name": "Stato fonte aggiuntiva"
@@ -138,30 +207,63 @@
       },
       "thermostat_loop_4": {
         "name": "Termostato Circuito 4 Attivo"
-      },
-      "main_pump_status": {
-        "name": "Pompa di circolazione principale"
-      },
-      "circulation_pump": {
-        "name": "Pompa di circolazione"
-      },
-      "dhw_circulation_pump": {
-        "name": "Pompa circolazione ACS"
-      },
-      "defrost_status": {
-        "name": "Stato sbrinamento"
-      },
-      "reserve_source_status": {
-        "name": "Stato fonte di riserva"
-      },
-      "alternative_source_status": {
-        "name": "Stato fonte alternativa"
-      },
-      "alternative_source_pump": {
-        "name": "Pompa fonte alternativa"
       }
     },
     "sensor": {
+      "dhw_current_temperature": {
+        "name": "Temperatura attuale ACS"
+      },
+      "dhw_target_temperature": {
+        "name": "Temperatura impostata ACS"
+      },
+      "dhw_boiler_temperature": {
+        "name": "Temperatura bollitore ACS"
+      },
+      "dhw_external_source_temperature": {
+        "name": "Temperatura fonte esterna"
+      },
+      "dhw_inlet_air_temperature": {
+        "name": "Temperatura aria in ingresso"
+      },
+      "dhw_compressor_status": {
+        "name": "Stato compressore",
+        "state": {
+          "standby": "Standby",
+          "launch": "Avvio",
+          "protect": "Protezione",
+          "running": "In funzione"
+        }
+      },
+      "dhw_error_status": {
+        "name": "Stato errore",
+        "state": {
+          "no_error": "Nessun errore",
+          "error": "Errore"
+        }
+      },
+      "dhw_warning_status": {
+        "name": "Stato avviso",
+        "state": {
+          "no_warning": "Nessun avviso",
+          "warning": "Avviso"
+        }
+      },
+      "dhw_additional_source_status": {
+        "name": "Stato fonte aggiuntiva",
+        "state": {
+          "not_active": "Non attiva",
+          "electric_heater": "Resistenza elettrica",
+          "additional_source": "Fonte aggiuntiva",
+          "both": "Entrambe"
+        }
+      },
+      "dhw_reserve_source_status": {
+        "name": "Stato fonte di riserva",
+        "state": {
+          "off": "Spento",
+          "on": "Acceso"
+        }
+      },
       "pool_temperature": {
         "name": "Temperatura della Piscina"
       },
@@ -195,6 +297,41 @@
       "energy_combined": {
         "name": "Energia Combinata (Giornaliero)"
       },
+      "energy_yesterday_heating": {
+        "name": "Energia riscaldamento (Ieri consolidato)"
+      },
+      "energy_yesterday_dhw": {
+        "name": "Energia ACS (Ieri consolidato)"
+      },
+      "energy_yesterday_circulation": {
+        "name": "Energia circolazione (Ieri consolidato)"
+      },
+      "energy_yesterday_heater": {
+        "name": "Energia resistenza (Ieri consolidato)"
+      },
+      "energy_yesterday_combined": {
+        "name": "Energia totale (Ieri consolidato)"
+      },
+      "diagnostic_connection_status": {
+        "name": "Stato connessione",
+        "state": {
+          "initializing": "Inizializzazione",
+          "connected": "Connesso",
+          "error": "Errore"
+        }
+      },
+      "diagnostic_transport": {
+        "name": "Trasporto connessione"
+      },
+      "diagnostic_profile": {
+        "name": "Profilo connessione"
+      },
+      "diagnostic_last_successful_update": {
+        "name": "Ultimo aggiornamento riuscito"
+      },
+      "diagnostic_response_time": {
+        "name": "Tempo di risposta"
+      },
       "calculated_current_power": {
         "name": "Potenza Attuale Calcolata"
       },
@@ -215,6 +352,9 @@
       },
       "hp_outlet_temperature": {
         "name": "Temperatura Uscita Pompa di Calore"
+      },
+      "hp_inlet_temperature": {
+        "name": "Temperatura Ingresso Pompa di Calore"
       },
       "temperature_compressor_inlet": {
         "name": "Temperatura Ingresso Compressore"
@@ -255,32 +395,29 @@
       "heating_energy_heating_dhw": {
         "name": "Energia Termica per Riscaldamento + ACS"
       },
-      "hp_inlet_temperature": {
-        "name": "Temperatura Ingresso Pompa di Calore"
-      },
       "loop_1_temperature": {
         "name": "Temperatura Sensore Circuito 1"
+      },
+      "loop_1_temp": {
+        "name": "Temperatura circuito 1"
       },
       "loop_2_temperature": {
         "name": "Temperatura Sensore Circuito 2"
       },
+      "loop_2_temp": {
+        "name": "Temperatura circuito 2"
+      },
       "loop_3_temperature": {
         "name": "Temperatura Sensore Circuito 3"
+      },
+      "loop_3_temp": {
+        "name": "Temperatura circuito 3"
       },
       "loop_4_temperature": {
         "name": "Temperatura Sensore Circuito 4"
       },
-      "loop_1_inlet_temperature": {
-        "name": "Temperatura Ingresso Circuito 1"
-      },
-      "loop_2_inlet_temperature": {
-        "name": "Temperatura Ingresso Circuito 2"
-      },
-      "loop_3_inlet_temperature": {
-        "name": "Temperatura Ingresso Circuito 3"
-      },
-      "loop_4_inlet_temperature": {
-        "name": "Temperatura Ingresso Circuito 4"
+      "loop_4_temp": {
+        "name": "Temperatura circuito 4"
       },
       "loop_1_thermostat_temperature": {
         "name": "Temperatura Termostato Circuito 1"
@@ -294,6 +431,30 @@
       "loop_4_thermostat_temperature": {
         "name": "Temperatura Termostato Circuito 4"
       },
+      "loop_1_inlet_temperature": {
+        "name": "Temperatura Ingresso Circuito 1"
+      },
+      "loop_1_inlet_temp": {
+        "name": "Temperatura mandata circuito 1"
+      },
+      "loop_2_inlet_temperature": {
+        "name": "Temperatura Ingresso Circuito 2"
+      },
+      "loop_2_inlet_temp": {
+        "name": "Temperatura mandata circuito 2"
+      },
+      "loop_3_inlet_temperature": {
+        "name": "Temperatura Ingresso Circuito 3"
+      },
+      "loop_3_inlet_temp": {
+        "name": "Temperatura mandata circuito 3"
+      },
+      "loop_4_inlet_temperature": {
+        "name": "Temperatura Ingresso Circuito 4"
+      },
+      "loop_4_inlet_temp": {
+        "name": "Temperatura mandata circuito 4"
+      },
       "working_function": {
         "name": "Funzione Operativa",
         "state": {
@@ -303,7 +464,9 @@
           "pool_heating": "Riscaldamento Piscina",
           "thermal_disinfection": "Disinfezione Termica",
           "standby": "Standby",
-          "remote_deactivation": "Disattivazione Remota"
+          "start": "Avvio",
+          "remote_deactivation": "Disattivazione Remota",
+          "protection": "Protezione"
         }
       },
       "error_warning": {
@@ -323,6 +486,12 @@
           "heating_and_cooling_off": "Riscaldamento e Raffreddamento Spenti"
         }
       },
+      "system_operation": {
+        "name": "Funzionamento sistema"
+      },
+      "reserve_source": {
+        "name": "Fonte di riserva"
+      },
       "alternative_source": {
         "name": "Fonte alternativa"
       },
@@ -333,6 +502,23 @@
           "warning": "Warning",
           "alarm": "Alarm",
           "notice": "Notice"
+        }
+      },
+      "operation_mode": {
+        "name": "Modalità operativa",
+        "state": {
+          "cooling": "Cooling",
+          "heating": "Heating",
+          "heating_and_cooling_off": "Heating and Cooling Off"
+        }
+      },
+      "operation_program": {
+        "name": "Programma operativo",
+        "state": {
+          "normal_operation": "Normal Operation",
+          "eco_mode": "ECO Mode",
+          "comfort_mode": "Comfort Mode",
+          "screed_drying_active": "Screed Drying Active"
         }
       },
       "dhw_quick_heating": {
@@ -367,6 +553,9 @@
       },
       "main_pump_status": {
         "name": "Pompa di circolazione principale"
+      },
+      "remote_control_status": {
+        "name": "Stato controllo remoto"
       },
       "hp_eco_offset": {
         "name": "Offset ECO pompa di calore"
@@ -608,55 +797,38 @@
       "groundwater_volume": {
         "name": "Volume acqua di falda pompata"
       },
-      "loop_1_inlet_temp": {
-        "name": "Temperatura mandata circuito 1"
+      "reservoir_temperature": {
+        "name": "Temperatura accumulo"
       },
-      "loop_1_temp": {
-        "name": "Temperatura circuito 1"
+      "passive_cooling": {
+        "name": "Raffrescamento passivo"
       },
-      "loop_2_inlet_temp": {
-        "name": "Temperatura mandata circuito 2"
+      "service_mode": {
+        "name": "Modalità servizio"
       },
-      "loop_2_temp": {
-        "name": "Temperatura circuito 2"
+      "reservoir_regulation_status": {
+        "name": "Stato regolazione accumulo"
       },
-      "loop_3_inlet_temp": {
-        "name": "Temperatura mandata circuito 3"
+      "loop_2_regulation_status": {
+        "name": "Stato regolazione circuito 2"
       },
-      "loop_3_temp": {
-        "name": "Temperatura circuito 3"
+      "loop_3_regulation_status": {
+        "name": "Stato regolazione circuito 3"
       },
-      "loop_4_inlet_temp": {
-        "name": "Temperatura mandata circuito 4"
+      "loop_4_regulation_status": {
+        "name": "Stato regolazione circuito 4"
       },
-      "loop_4_temp": {
-        "name": "Temperatura circuito 4"
+      "operating_minutes_compressor_daily": {
+        "name": "Minuti funzionamento compressore (giornaliero)"
       },
-      "operation_mode": {
-        "name": "Modalità operativa",
-        "state": {
-          "cooling": "Cooling",
-          "heating": "Heating",
-          "heating_and_cooling_off": "Heating and Cooling Off"
-        }
+      "error_2122": {
+        "name": "Stato errore (2122)"
       },
-      "operation_program": {
-        "name": "Programma operativo",
-        "state": {
-          "normal_operation": "Normal Operation",
-          "eco_mode": "ECO Mode",
-          "comfort_mode": "Comfort Mode",
-          "screed_drying_active": "Screed Drying Active"
-        }
+      "error_2123": {
+        "name": "Stato errore (2123)"
       },
-      "remote_control_status": {
-        "name": "Stato controllo remoto"
-      },
-      "reserve_source": {
-        "name": "Fonte di riserva"
-      },
-      "system_operation": {
-        "name": "Funzionamento sistema"
+      "error_2125": {
+        "name": "Stato errore (2125)"
       }
     },
     "switch": {
@@ -671,6 +843,18 @@
       },
       "antilegionella_switch": {
         "name": "Antilegionella"
+      },
+      "dhw_luxury_shower": {
+        "name": "Doccia comfort"
+      },
+      "dhw_antilegionella": {
+        "name": "Antilegionella"
+      },
+      "dhw_reserve_source": {
+        "name": "Fonte di riserva"
+      },
+      "dhw_holiday": {
+        "name": "Modalità vacanza"
       },
       "loop1_temp_source_switch": {
         "name": "Circuito 1 Usa Sorgente Temp JSON"
@@ -750,12 +934,6 @@
       "dhw_comfort_offset": {
         "name": "Scarto COMFORT ACS"
       },
-      "update_interval": {
-        "name": "Intervallo di Aggiornamento (min)"
-      },
-      "main_temperature_offset": {
-        "name": "Scarto temperatura sistema"
-      },
       "hp_eco_offset": {
         "name": "Offset ECO pompa di calore"
       },
@@ -767,6 +945,12 @@
       },
       "pool_comfort_offset": {
         "name": "Offset comfort piscina"
+      },
+      "update_interval": {
+        "name": "Intervallo di Aggiornamento (min)"
+      },
+      "main_temperature_offset": {
+        "name": "Scarto temperatura sistema"
       }
     },
     "climate": {

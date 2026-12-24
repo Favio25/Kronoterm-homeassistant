@@ -5,7 +5,6 @@ This file houses all Kronoterm base entity classes for improved maintainability.
 """
 
 import logging
-import re
 from typing import Any, Dict, List, Optional, Union
 
 from homeassistant.helpers.update_coordinator import (
@@ -49,7 +48,7 @@ class KronotermModbusBase(CoordinatorEntity):
         """
         if not self.coordinator.data:
             return []
-        main_data = self.coordinator.data.get("main", {})
+        main_data = self.coordinator.data.get("main") or {}
         return main_data.get("ModbusReg", [])
 
     def _get_modbus_value(self) -> Optional[Any]:

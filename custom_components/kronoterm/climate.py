@@ -7,7 +7,8 @@ from homeassistant.components.climate.const import (
     HVACMode,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
@@ -15,10 +16,11 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 # Import the Modbus addresses needed for Loop 1
-from .const import DOMAIN  # MODIFIED: Removed Loop1 specific addrs
+from .const import DOMAIN, PAGE_TO_SET_QUERY_KEY
 from .value_utils import is_measured_temperature_plausible, is_pool_temperature_available
 
 _LOGGER = logging.getLogger(__name__)
+_SUPPORTS_NATIVE_CLIMATE_TEMPS = hasattr(ClimateEntity, "native_temperature_unit")
 
 
 async def async_setup_entry(
@@ -158,6 +160,7 @@ class KronotermBaseClimate(CoordinatorEntity, ClimateEntity):
         self._attr_max_temp = max_temp
         self._attr_precision = 0.1
         self._attr_target_temperature_step = 0.1
+        self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
         # Basic device info (manufacturer, model, etc.) from coordinator
         self._attr_device_info = coordinator.shared_device_info
@@ -166,12 +169,28 @@ class KronotermBaseClimate(CoordinatorEntity, ClimateEntity):
         self._mode_address = None
 
     @property
-    def temperature_unit(self) -> str:
-        """Return the temperature unit (°C or °F) set in Home Assistant."""
-        return self.hass.config.units.temperature_unit
+    def native_current_temperature(self) -> float | None:
+        """Return the current measured temperature in Celsius."""
+        return None
+
+    @property
+    def native_target_temperature(self) -> float | None:
+        """Return the target temperature in Celsius."""
+        return None
+
+    if not _SUPPORTS_NATIVE_CLIMATE_TEMPS:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self.native_current_temperature
+
+        @property
+        def target_temperature(self) -> float | None:
+            return self.native_target_temperature
 
     def _get_system_regime_value(self) -> int | None:
-        modbus_list = (self.coordinator.data or {}).get("main", {}).get("ModbusReg", [])
+        modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
         for reg in modbus_list:
             if reg.get("address") == 2017:
                 try:
@@ -244,10 +263,17 @@ class KronotermBaseClimate(CoordinatorEntity, ClimateEntity):
 
         if hasattr(self.coordinator, 'write_register_by_address'):
             success = await self.coordinator.write_register_by_address(2017, mode_value)
-            if success:
-                await self.coordinator.async_request_refresh()
-            else:
+            if not success:
                 _LOGGER.error("%s: Failed to set global regime to %s", self.name, hvac_mode)
+        elif (
+            hvac_mode in (HVACMode.HEAT, HVACMode.OFF)
+            and hasattr(self.coordinator, "async_set_loop_mode_by_page")
+            and self._page in PAGE_TO_SET_QUERY_KEY
+        ):
+            zone_mode = 0 if hvac_mode == HVACMode.OFF else (getattr(self, "_last_heat_mode", 1) or 1)
+            success = await self.coordinator.async_set_loop_mode_by_page(self._page, zone_mode)
+            if not success:
+                _LOGGER.error("%s: Failed to set zone mode to %s", self.name, hvac_mode)
         else:
             _LOGGER.error("%s: Coordinator cannot write global regime (register 2017)", self.name)
 
@@ -278,7 +304,7 @@ class KronotermJsonClimate(KronotermBaseClimate):
     def _get_modbus_value(self, address: int) -> Optional[float]:
         if not self.coordinator.data:
             return None
-        modbus_list = self.coordinator.data.get("main", {}).get("ModbusReg", [])
+        modbus_list = (self.coordinator.data.get("main") or {}).get("ModbusReg", [])
         for reg in modbus_list:
             if reg.get("address") == address:
                 return reg.get("value")
@@ -291,13 +317,13 @@ class KronotermJsonClimate(KronotermBaseClimate):
         return self.coordinator.data.get(self._data_key)
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         data = self._json_data
         if not data:
             return None
         temps = data.get(self._current_temp_section, {})
         raw = temps.get(self._current_temp_json_key)
-        if not raw or raw in ("-60.0", "unknown", "unavailable"):
+        if raw is None or raw == "" or raw in ("-60.0", "unknown", "unavailable"):
             return None
         try:
             return float(raw)
@@ -305,13 +331,13 @@ class KronotermJsonClimate(KronotermBaseClimate):
             return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         data = self._json_data
         if not data:
             return None
         circle_data = data.get("HeatingCircleData", {})
         raw = circle_data.get(self._target_temp_json_key)
-        if not raw or raw in ("unknown", "unavailable"):
+        if raw is None or raw == "" or raw in ("unknown", "unavailable"):
             return None
         try:
             return float(raw)
@@ -341,7 +367,7 @@ class KronotermLoopJsonClimate(KronotermJsonClimate):
         self._last_heat_mode = 1
 
     def _get_mode_from_modbus(self) -> Optional[int]:
-        modbus_list = (self.coordinator.data or {}).get("main", {}).get("ModbusReg", [])
+        modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
         for reg in modbus_list:
             if reg.get("address") == self._operation_mode_address:
                 try:
@@ -351,7 +377,7 @@ class KronotermLoopJsonClimate(KronotermJsonClimate):
         return None
 
     def _get_system_regime_value(self) -> int | None:
-        modbus_list = (self.coordinator.data or {}).get("main", {}).get("ModbusReg", [])
+        modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
         for reg in modbus_list:
             if reg.get("address") == 2017:
                 try:
@@ -384,29 +410,29 @@ class KronotermLoopJsonClimate(KronotermJsonClimate):
         return self._map_regime_to_hvac(regime)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """Set HVAC mode by writing the global regime (register 2017)."""
+        """Set HVAC mode via global regime (Modbus) or loop mode (Cloud)."""
         if hvac_mode not in self._attr_hvac_modes:
             _LOGGER.warning("%s: Unsupported HVAC mode: %s", self.name, hvac_mode)
             return
 
-        mode_value = 2  # HEAT
-        if hvac_mode == HVACMode.COOL:
-            mode_value = 1
-        elif hvac_mode == HVACMode.AUTO:
-            mode_value = 3
-        elif hvac_mode == HVACMode.OFF:
-            mode_value = 4
-
-        _LOGGER.info("%s: Setting global regime to %s (value=%d)", self.name, hvac_mode, mode_value)
-
         if hasattr(self.coordinator, 'write_register_by_address'):
+            mode_value = 2  # HEAT
+            if hvac_mode == HVACMode.COOL:
+                mode_value = 1
+            elif hvac_mode == HVACMode.AUTO:
+                mode_value = 3
+            elif hvac_mode == HVACMode.OFF:
+                mode_value = 4
+
+            _LOGGER.info("%s: Setting global regime to %s (value=%d)", self.name, hvac_mode, mode_value)
             success = await self.coordinator.write_register_by_address(2017, mode_value)
-            if success:
-                await self.coordinator.async_request_refresh()
-            else:
+            if not success:
                 _LOGGER.error("%s: Failed to set global regime to %s", self.name, hvac_mode)
         else:
-            _LOGGER.error("%s: Coordinator cannot write global regime (register 2017)", self.name)
+            zone_mode = 0 if hvac_mode == HVACMode.OFF else (self._last_heat_mode or 1)
+            success = await self.coordinator.async_set_loop_mode_by_page(self._page, zone_mode)
+            if not success:
+                _LOGGER.error("%s: Failed to set loop mode to %s (page=%s)", self.name, hvac_mode, self._page)
 
     @property
     def preset_mode(self) -> str | None:
@@ -423,10 +449,8 @@ class KronotermLoopJsonClimate(KronotermJsonClimate):
         success = await self.coordinator.async_set_loop_mode_by_page(self._page, value)
         if not success:
             _LOGGER.error("Failed to set loop preset_mode=%s (page=%s)", preset_mode, self._page)
-        else:
-            if value in (1, 2):
-                self._last_heat_mode = value
-            await self.coordinator.async_request_refresh()
+        elif value in (1, 2):
+            self._last_heat_mode = value
 
     # JSON helpers now live in KronotermJsonClimate
 
@@ -468,7 +492,7 @@ class KronotermDHWCloudClimate(KronotermBaseClimate):
         self._attr_preset_modes = list(self.PRESET_TO_VALUE.keys())
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         dhw = (self.coordinator.data or {}).get("dhw") or {}
         raw = dhw.get("TemperaturesAndConfig", {}).get("tap_water_temp")
         if raw is None:
@@ -476,7 +500,7 @@ class KronotermDHWCloudClimate(KronotermBaseClimate):
         if raw is None:
             raw = dhw.get("HeatingCircleData", {}).get("circle_temp")
         if raw is None:
-            data = (self.coordinator.data or {}).get("main", {})
+            data = (self.coordinator.data or {}).get("main") or {}
             raw = data.get("GlobalOverview", {}).get("boiler_temp")
             if raw is None:
                 raw = data.get("BasicData", {}).get("boiler_calc_temp")
@@ -488,28 +512,54 @@ class KronotermDHWCloudClimate(KronotermBaseClimate):
             return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         dhw = (self.coordinator.data or {}).get("dhw") or {}
         raw = dhw.get("HeatingCircleData", {}).get("circle_temp")
         if raw is None:
-            data = (self.coordinator.data or {}).get("main", {})
+            data = (self.coordinator.data or {}).get("main") or {}
             raw = data.get("BasicData", {}).get("boiler_setpoint")
         try:
             return float(raw)
         except (TypeError, ValueError):
             return None
 
-    @property
-    def preset_mode(self) -> str | None:
+    def _get_mode_value(self) -> Optional[int]:
         dhw = (self.coordinator.data or {}).get("dhw") or {}
         raw = dhw.get("HeatingCircleData", {}).get("circle_mode")
         if raw is None:
-            data = (self.coordinator.data or {}).get("main", {})
+            data = (self.coordinator.data or {}).get("main") or {}
             raw = data.get("BasicData", {}).get("default_mode")
         try:
-            return self.PRESET_MAP.get(int(raw))
+            return int(raw)
         except (TypeError, ValueError):
             return None
+
+    @property
+    def hvac_mode(self) -> HVACMode:
+        """Return OFF when default_mode/circle_mode is 0, otherwise HEAT."""
+        if self._get_mode_value() == 0:
+            return HVACMode.OFF
+        return HVACMode.HEAT
+
+    @property
+    def preset_mode(self) -> str | None:
+        mode = self._get_mode_value()
+        if mode is None:
+            return None
+        return self.PRESET_MAP.get(mode)
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Set DHW Cloud mode via default_mode (0=OFF, 1=normal/HEAT)."""
+        if hvac_mode not in self._attr_hvac_modes:
+            _LOGGER.warning("%s: Unsupported HVAC mode: %s", self.name, hvac_mode)
+            return
+        mode_value = 0 if hvac_mode == HVACMode.OFF else 1
+        if hasattr(self.coordinator, "async_set_dhw_default_mode"):
+            success = await self.coordinator.async_set_dhw_default_mode(mode_value)
+            if not success:
+                _LOGGER.error("%s: Failed to set DHW mode to %s", self.name, hvac_mode)
+        else:
+            _LOGGER.error("Coordinator missing async_set_dhw_default_mode")
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         value = self.PRESET_TO_VALUE.get(preset_mode)
@@ -546,6 +596,7 @@ class KronotermDHWClimate(KronotermJsonClimate):
         )
         self._attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
         self._attr_preset_modes = list(self.PRESET_TO_VALUE.keys())
+        self._last_heat_mode = 1
 
     def _get_preset_value(self) -> Optional[int]:
         data = self._json_data or {}
@@ -561,12 +612,21 @@ class KronotermDHWClimate(KronotermJsonClimate):
         return None
 
     @property
-    def current_temperature(self) -> float | None:
-        return super().current_temperature
-
-    @property
-    def target_temperature(self) -> float | None:
-        return super().target_temperature
+    def hvac_mode(self) -> HVACMode:
+        if self._get_system_regime_value() == 4:
+            return HVACMode.OFF
+        zone_mode = self._get_preset_value()
+        reg_mode = self._get_modbus_value(2026)
+        if zone_mode is None and reg_mode is not None:
+            try:
+                zone_mode = int(float(reg_mode))
+            except (TypeError, ValueError):
+                zone_mode = None
+        if zone_mode == 0 or reg_mode == 0:
+            return HVACMode.OFF
+        if zone_mode in (1, 2):
+            self._last_heat_mode = zone_mode
+        return super().hvac_mode
 
     @property
     def preset_mode(self) -> str | None:
@@ -583,8 +643,8 @@ class KronotermDHWClimate(KronotermJsonClimate):
         success = await self.coordinator.async_set_loop_mode_by_page(self._page, value)
         if not success:
             _LOGGER.error("Failed to set DHW preset_mode=%s (page=%s)", preset_mode, self._page)
-        else:
-            await self.coordinator.async_request_refresh()
+        elif value in (1, 2):
+            self._last_heat_mode = value
 
 
 # --- MODIFIED: START OF Loop 1 REPLACEMENT ---
@@ -710,6 +770,7 @@ class KronotermReservoirClimate(KronotermJsonClimate):
         )
         self._attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
         self._attr_preset_modes = list(self.PRESET_TO_VALUE.keys())
+        self._last_heat_mode = 1
 
     def _get_preset_value(self) -> Optional[int]:
         data = self._json_data or {}
@@ -725,17 +786,30 @@ class KronotermReservoirClimate(KronotermJsonClimate):
         return None
 
     @property
-    def current_temperature(self) -> float | None:
+    def hvac_mode(self) -> HVACMode:
+        if self._get_system_regime_value() == 4:
+            return HVACMode.OFF
+        zone_mode = self._get_preset_value()
+        reg_mode = self._get_modbus_value(2035)
+        if zone_mode is None and reg_mode is not None:
+            try:
+                zone_mode = int(float(reg_mode))
+            except (TypeError, ValueError):
+                zone_mode = None
+        if zone_mode == 0 or reg_mode == 0:
+            return HVACMode.OFF
+        if zone_mode in (1, 2):
+            self._last_heat_mode = zone_mode
+        return super().hvac_mode
+
+    @property
+    def native_current_temperature(self) -> float | None:
         """Return the measured reservoir temperature, never a calculated setpoint."""
-        temperature = super().current_temperature
+        temperature = super().native_current_temperature
         if (temperature is None or temperature <= -60.0
                 or not is_measured_temperature_plausible(temperature)):
             return None
         return temperature
-
-    @property
-    def target_temperature(self) -> float | None:
-        return super().target_temperature
 
     @property
     def preset_mode(self) -> str | None:
@@ -752,8 +826,8 @@ class KronotermReservoirClimate(KronotermJsonClimate):
         success = await self.coordinator.async_set_loop_mode_by_page(self._page, value)
         if not success:
             _LOGGER.error("Failed to set reservoir preset_mode=%s (page=%s)", preset_mode, self._page)
-        else:
-            await self.coordinator.async_request_refresh()
+        elif value in (1, 2):
+            self._last_heat_mode = value
 
 
 #
@@ -783,6 +857,7 @@ class KronotermPoolClimate(KronotermJsonClimate):
         )
         self._attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
         self._attr_preset_modes = list(self.PRESET_TO_VALUE.keys())
+        self._last_heat_mode = 1
 
     def _get_preset_value(self) -> Optional[int]:
         data = self._json_data or {}
@@ -798,12 +873,21 @@ class KronotermPoolClimate(KronotermJsonClimate):
         return None
 
     @property
-    def current_temperature(self) -> float | None:
-        return super().current_temperature
-
-    @property
-    def target_temperature(self) -> float | None:
-        return super().target_temperature
+    def hvac_mode(self) -> HVACMode:
+        if self._get_system_regime_value() == 4:
+            return HVACMode.OFF
+        zone_mode = self._get_preset_value()
+        reg_mode = self._get_modbus_value(2081)
+        if zone_mode is None and reg_mode is not None:
+            try:
+                zone_mode = int(float(reg_mode))
+            except (TypeError, ValueError):
+                zone_mode = None
+        if zone_mode == 0 or reg_mode == 0:
+            return HVACMode.OFF
+        if zone_mode in (1, 2):
+            self._last_heat_mode = zone_mode
+        return super().hvac_mode
 
     @property
     def preset_mode(self) -> str | None:
@@ -820,8 +904,8 @@ class KronotermPoolClimate(KronotermJsonClimate):
         success = await self.coordinator.async_set_loop_mode_by_page(self._page, value)
         if not success:
             _LOGGER.error("Failed to set pool preset_mode=%s (page=%s)", preset_mode, self._page)
-        else:
-            await self.coordinator.async_request_refresh()
+        elif value in (1, 2):
+            self._last_heat_mode = value
 
 
 # ===================================================================
@@ -877,6 +961,7 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
         self._attr_max_temp = max_temp
         self._attr_precision = 0.1
         self._attr_target_temperature_step = 0.1
+        self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
         self._attr_device_info = coordinator.shared_device_info
 
@@ -890,13 +975,19 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
         # Remember last HEAT mode (1=Normal, 2=Schedule) to restore when turning back ON
         self._last_heat_mode = 1  # Default to Normal mode
 
-    @property
-    def temperature_unit(self) -> str:
-        """Return the temperature unit."""
-        return self.hass.config.units.temperature_unit
+    if not _SUPPORTS_NATIVE_CLIMATE_TEMPS:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self.native_current_temperature
+
+        @property
+        def target_temperature(self) -> float | None:
+            return self.native_target_temperature
 
     def _get_system_regime_value(self) -> int | None:
-        modbus_list = self.coordinator.data.get("main", {}).get("ModbusReg", []) if self.coordinator.data else []
+        modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
         for reg in modbus_list:
             if reg.get("address") == 2017:
                 try:
@@ -944,7 +1035,7 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
             return None
         
         # Data is in format: {"main": {"ModbusReg": [...]}}
-        modbus_list = self.coordinator.data.get("main", {}).get("ModbusReg", [])
+        modbus_list = (self.coordinator.data.get("main") or {}).get("ModbusReg", [])
         for reg in modbus_list:
             if reg.get("address") == address:
                 return reg.get("value")
@@ -952,7 +1043,7 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
         return None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature (prefer thermostat, fallback to loop)."""
         # Try thermostat temperature first
         if self._thermostat_temp_address:
@@ -970,7 +1061,7 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
         return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the target temperature.
         
         Returns None (unavailable) when:
@@ -1022,8 +1113,6 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
         if success:
             _LOGGER.info("%s: Successfully updated temperature to %.1f°C",
                          self.name, new_temp_rounded)
-            # Request immediate refresh
-            await self.coordinator.async_request_refresh()
         else:
             _LOGGER.error("%s: Failed to update temperature", self.name)
 
@@ -1050,7 +1139,6 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
 
         if success:
             _LOGGER.info("%s: Successfully updated HVAC mode to %s", self.name, hvac_mode)
-            await self.coordinator.async_request_refresh()
         else:
             _LOGGER.error("%s: Failed to set global regime", self.name)
 
@@ -1078,9 +1166,7 @@ class KronotermModbusBaseClimate(CoordinatorEntity, ClimateEntity):
             success = await self.coordinator.write_register_by_address(
                 self._operation_mode_address, int(value)
             )
-        if success:
-            await self.coordinator.async_request_refresh()
-        else:
+        if not success:
             _LOGGER.error("Failed to set preset_mode=%s (address=%s)", preset_mode, self._operation_mode_address)
 
 
@@ -1210,6 +1296,18 @@ class KronotermModbusReservoirClimate(KronotermModbusBaseClimate):
             enable_preset=True,
         )
 
+    @property
+    def native_current_temperature(self) -> float | None:
+        """Prefer dedicated buffer tank sensor (2131) when connected, else fallback to 2101."""
+        reservoir_temp = self._get_register_value(2131)
+        if (
+            reservoir_temp is not None
+            and reservoir_temp > -60.0
+            and is_measured_temperature_plausible(reservoir_temp)
+        ):
+            return reservoir_temp
+        return super().native_current_temperature
+
 
 class KronotermModbusPoolClimate(KronotermModbusBaseClimate):
     """Modbus-based climate entity for the swimming pool circuit."""
@@ -1233,7 +1331,7 @@ class KronotermModbusPoolClimate(KronotermModbusBaseClimate):
         )
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return pool temperature only when the register has a real reading."""
         pool_temp = self._get_register_value(self._current_temp_address)
         if not is_pool_temperature_available(pool_temp):

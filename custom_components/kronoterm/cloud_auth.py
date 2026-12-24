@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 from collections.abc import Mapping
 from typing import Any
@@ -15,6 +16,14 @@ _LOGGER = logging.getLogger(__name__)
 
 AUTH_MODE_BASIC = "basic"
 AUTH_MODE_WEB = "web"
+
+
+def basic_auth_header(username: str, password: str) -> str:
+    """Build an RFC 7617 Basic Authorization header without deprecated BasicAuth."""
+    if hasattr(aiohttp, "encode_basic_auth"):
+        return aiohttp.encode_basic_auth(username, password)
+    token = base64.b64encode(f"{username}:{password}".encode("latin1")).decode("ascii")
+    return f"Basic {token}"
 
 
 def _login_url(base_url: str) -> str:
@@ -30,19 +39,21 @@ async def _async_handshake(
     base_url: str,
     menu_params: Mapping[str, str],
     headers: Mapping[str, str],
-    auth: aiohttp.BasicAuth | None,
+    auth_header: str | None = None,
     attempts: int,
 ) -> bool:
     """Confirm that the session can read the menu endpoint."""
     timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+    request_headers = dict(headers)
+    if auth_header:
+        request_headers["Authorization"] = auth_header
 
     for attempt in range(attempts):
         try:
             async with session.get(
                 base_url,
-                auth=auth,
                 params=menu_params,
-                headers=headers,
+                headers=request_headers,
                 timeout=timeout,
             ) as response:
                 if response.status != 200:
@@ -112,13 +123,12 @@ async def async_authenticate_cloud(
     fails, the browser-style PHP login is attempted and must be confirmed by a
     successful unauthenticated menu request using the resulting cookie.
     """
-    auth = aiohttp.BasicAuth(username, password)
     if await _async_handshake(
         session,
         base_url=base_url,
         menu_params=menu_params,
         headers=basic_headers,
-        auth=auth,
+        auth_header=basic_auth_header(username, password),
         attempts=attempts,
     ):
         return AUTH_MODE_BASIC
@@ -136,7 +146,7 @@ async def async_authenticate_cloud(
         base_url=base_url,
         menu_params=menu_params,
         headers=web_headers,
-        auth=None,
+        auth_header=None,
         attempts=attempts,
     ):
         return AUTH_MODE_WEB

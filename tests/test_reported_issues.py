@@ -48,7 +48,7 @@ class ReportedIssueRegressions(unittest.TestCase):
     def test_issue_51_each_cloud_entry_gets_a_private_cookie_session(self) -> None:
         """Main and DHW Cloud entries use per-entry sessions, not HA's global jar."""
         setup = function_source("__init__.py", "async_setup_entry")
-        self.assertGreaterEqual(setup.count("async_create_clientsession(hass)"), 2)
+        self.assertGreaterEqual(setup.count("async_create_clientsession(hass"), 2)
         self.assertNotIn("async_get_clientsession", setup)
 
     def test_issue_52_config_flow_and_runtime_share_authentication(self) -> None:

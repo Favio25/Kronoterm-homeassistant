@@ -1,12 +1,11 @@
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Dict, Optional
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
@@ -64,13 +63,12 @@ async def async_setup_entry(
     entities = []
     
     # Check if this is Modbus or Cloud coordinator
-    is_modbus = type(coordinator).__name__ == "ModbusCoordinator"
+    is_modbus = getattr(coordinator, "system_type", None) == "modbus" or (
+        hasattr(coordinator, "register_map") and coordinator.register_map is not None
+    )
     
     if is_modbus:
-        # Modbus switches read from binary registers (official documentation)
-        from .entities import KronotermModbusBase
-
-        modbus_list = (coordinator.data or {}).get("main", {}).get("ModbusReg", [])
+        modbus_list = ((coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
         available_addresses = {reg.get("address") for reg in modbus_list}
         
         # System On/Off - register 2012 (CORRECTED from 2002)
@@ -254,54 +252,7 @@ class KronotermSwitch(CoordinatorEntity, SwitchEntity):
         # No refresh needed; the coordinator's set method handles it.
 
 
-class ReservoirEntitySwitch(SwitchEntity):
-    """Switch entity to enable or disable the reservoir climate entity."""
-
-    _attr_entity_category = EntityCategory.CONFIG
-    _attr_has_entity_name = True
-
-    def __init__(self, coordinator):
-        """Initialize the reservoir enable/disable switch."""
-        self._coordinator = coordinator
-        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{DOMAIN}_reservoir_entity_switch"
-        self._attr_translation_key = "reservoir_entity_switch"
-        self._attr_icon = "mdi:water"
-
-    @property
-    def device_info(self):
-        """Return the device info of the coordinator."""
-        # Ensure the coordinator has the necessary device info attribute
-        if hasattr(self._coordinator, 'shared_device_info'):
-            return self._coordinator.shared_device_info
-        return None
-
-    @property
-    def is_on(self) -> bool:
-        """Return the current state from config options."""
-        # Default to True if the option is not defined.
-        return self._coordinator.config_entry.options.get("reservoir_enabled", True)
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Enable the reservoir (i.e. set reservoir_enabled to True)."""
-        await self._update_enabled(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Disable the reservoir (i.e. set reservoir_enabled to False)."""
-        await self._update_enabled(False)
-
-    async def _update_enabled(self, enabled: bool) -> None:
-        """Update the config option and fire an event for change handling."""
-        _LOGGER.info("User set Reservoir Enabled: %s", enabled)
-        new_options = dict(self._coordinator.config_entry.options)
-        new_options["reservoir_enabled"] = enabled
-        # Update the config entry so the option persists.
-        self.hass.config_entries.async_update_entry(
-            self_coordinator.config_entry, options=new_options
-        )
-        # Optionally fire an event that other parts of your integration can listen to.
-        self.hass.bus.async_fire(f"{DOMAIN}_reservoir_enabled_changed", {"enabled": enabled})
-
-class KronotermModbusSwitch(SwitchEntity):
+class KronotermModbusSwitch(CoordinatorEntity, SwitchEntity):
     """Switch entity for Modbus TCP (reads from register, writes via coordinator)."""
     
     def __init__(
@@ -313,7 +264,7 @@ class KronotermModbusSwitch(SwitchEntity):
         set_method_name: str,
     ) -> None:
         """Initialize the Modbus switch."""
-        self._coordinator = coordinator
+        super().__init__(coordinator)
         self._entry = entry
         self._address = address
         self._set_method_name = set_method_name
@@ -328,18 +279,18 @@ class KronotermModbusSwitch(SwitchEntity):
     def available(self) -> bool:
         """Return if entity is available."""
         return (
-            self._coordinator.last_update_success
-            and self._coordinator.data is not None
+            self.coordinator.last_update_success
+            and self.coordinator.data is not None
         )
     
     @property
     def is_on(self) -> bool:
         """Return true if the switch is on."""
-        if not self._coordinator.data:
+        if not self.coordinator.data:
             return False
         
         # Get value from Modbus register
-        modbus_list = self._coordinator.data.get("main", {}).get("ModbusReg", [])
+        modbus_list = ((self.coordinator.data or {}).get("main") or {}).get("ModbusReg", [])
         for reg in modbus_list:
             if reg.get("address") == self._address:
                 raw_value = reg.get("raw", 0)
@@ -351,11 +302,9 @@ class KronotermModbusSwitch(SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the switch on."""
         try:
-            method_to_call = getattr(self._coordinator, self._set_method_name)
+            method_to_call = getattr(self.coordinator, self._set_method_name)
             success = await method_to_call(True)
-            if success:
-                await self._coordinator.async_request_refresh()
-            else:
+            if not success:
                 _LOGGER.error("Failed to turn on %s", self._attr_translation_key)
         except AttributeError:
             _LOGGER.error(
@@ -367,11 +316,9 @@ class KronotermModbusSwitch(SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the switch off."""
         try:
-            method_to_call = getattr(self._coordinator, self._set_method_name)
+            method_to_call = getattr(self.coordinator, self._set_method_name)
             success = await method_to_call(False)
-            if success:
-                await self._coordinator.async_request_refresh()
-            else:
+            if not success:
                 _LOGGER.error("Failed to turn off %s", self._attr_translation_key)
         except AttributeError:
             _LOGGER.error(

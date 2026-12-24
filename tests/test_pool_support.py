@@ -80,10 +80,10 @@ def pool_flag_for_registers(registers: dict[int, Any]) -> bool:
 
 
 def modbus_pool_current_temperature(value: Any) -> float | None:
-    """Execute KronotermModbusPoolClimate.current_temperature for one register."""
+    """Execute KronotermModbusPoolClimate.native_current_temperature for one register."""
     value_utils = load_value_utils()
     method = class_method_source(
-        "climate.py", "KronotermModbusPoolClimate", "current_temperature"
+        "climate.py", "KronotermModbusPoolClimate", "native_current_temperature"
     )
     class_source = """class Subject:
     def __init__(self, value):
@@ -99,7 +99,7 @@ def modbus_pool_current_temperature(value: Any) -> float | None:
         "is_pool_temperature_available": value_utils.is_pool_temperature_available,
     }
     exec(class_source, namespace)
-    current_temperature = namespace["Subject"](value).current_temperature
+    current_temperature = namespace["Subject"](value).native_current_temperature
     if callable(current_temperature):
         return current_temperature()
     return current_temperature

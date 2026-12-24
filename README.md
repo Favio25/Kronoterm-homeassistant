@@ -13,14 +13,14 @@ A comprehensive Home Assistant integration for Kronoterm heat pumps, supporting 
 - **Modbus RTU**: Direct serial connection via RS485 (USB or GPIO)
 - **Seamless switching**: Reconfigure between modes without losing entity history
 
-### 🌡️ Climate Entities (Modbus Mode)
-- **6 Climate Controls**: DHW, Heating Loop 1-4, Reservoir
+### 🌡️ Climate Entities
+- **Installed Zones**: DHW, Heating Loops 1–4, Reservoir, and Pool (when installed), available in both Cloud and Modbus modes
 - **Smart Temperature Sensors**: Automatically prefers thermostat temperature over loop temperature
 - **Direct Control**: Set target temperatures with instant feedback
 - Example: Loop 2 displays room temperature (23.2°C) from thermostat instead of loop outlet temperature (27.8°C)
 
 ### 📊 Comprehensive Monitoring
-- **100+ Sensors**: Temperatures, pressures, energy consumption, operational hours
+- **Comprehensive Sensors**: Typically ~55–85 entities depending on controller model, connection mode, and installed circuits (temperatures, pressures, energy consumption, operational hours)
 - **Binary Sensors**: Status indicators for pumps, compressor, heating/cooling modes
 - **Switches**: Control system operation, reserve source, additional source with **instant UI feedback**
 - **Number Entities**: Adjust temperature offsets and setpoints
@@ -182,16 +182,16 @@ for Home Assistant's recorder to commit the result before reporting completion.
 | **Speed** | ~60s refresh | 5-600s configurable | 5-600s configurable |
 | **Reliability** | Depends on cloud | Direct connection | Direct connection |
 | **Hardware** | None | RS485-to-Ethernet | USB/GPIO RS485 adapter |
-| **Climate Entities** | Limited | Full support (4 entities) | Full support (4 entities) |
-| **Sensors** | ~80 entities | ~120 entities | ~120 entities |
+| **Climate Entities** | Installed zones (DHW, Loops 1–4, Reservoir, Pool) | Installed zones (DHW, Loops 1–4, Reservoir, Pool) | Installed zones (DHW, Loops 1–4, Reservoir, Pool) |
+| **Sensors** | Typically ~55–75 entities (varies by setup) | Typically ~60–85 entities (varies by controller & setup) | Typically ~60–85 entities (varies by controller & setup) |
 | **Offline Operation** | ❌ No | ✅ Yes | ✅ Yes |
 
 ## Advanced Features
 
 ### TT3000 Controller Support
 The integration automatically detects your controller type (TT3000 or TT4000) and loads the appropriate register map:
-- **TT3000**: Compact register set with 100+ sensors
-- **TT4000**: Extended register set with 120+ sensors
+- **TT3000**: Compact register map (typical setups expose ~55–75 entities)
+- **TT4000**: Extended register map (typical setups expose ~65–85 entities)
 - **Auto-detection**: No configuration required - works out of the box
 
 **Note**: TT3000 controllers may have different register availability (e.g., no antilegionella or DHW circulation switches).

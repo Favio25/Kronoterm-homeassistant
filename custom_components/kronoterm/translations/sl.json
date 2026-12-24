@@ -13,23 +13,110 @@
         "description": "Vnesite svoje Kronoterm cloud podatke za prijavo",
         "data": {
           "username": "Uporabniško Ime",
+          "password": "Geslo",
+          "cloud_type": "Tip toplotne črpalke"
+        },
+        "data_description": {
+          "cloud_type": "Izberite tip toplotne črpalke"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Ponovna povezava Kronoterm Cloud",
+        "description": "Vnesite veljavne prijavne podatke za to povezavo Kronoterm Cloud.",
+        "data": {
+          "username": "Uporabniško ime",
           "password": "Geslo"
         }
       },
-      "modbus": {
-        "title": "Konfiguracija Modbus TCP",
-        "description": "Konfigurirajte lokalno Modbus TCP povezavo do vaše toplotne črpalke",
+      "modbus_transport": {
+        "title": "Modbus prenos",
+        "description": "Izberite način povezave Home Assistant s toplotno črpalko",
         "data": {
-          "host": "IP Naslov",
+          "transport": "Način prenosa"
+        }
+      },
+      "modbus_tcp": {
+        "title": "Nastavitev Modbus TCP",
+        "description": "Nastavite lokalno povezavo Modbus TCP s toplotno črpalko",
+        "data": {
+          "host": "IP naslov",
           "port": "Vrata",
-          "unit_id": "Modbus Unit ID",
-          "model": "Model Toplotne Črpalke"
+          "unit_id": "Modbus ID enote",
+          "timeout": "Časovna omejitev"
         },
         "data_description": {
-          "host": "IP naslov vaše Kronoterm toplotne črpalke v lokalnem omrežju",
-          "port": "Modbus TCP vrata (privzeto: 502)",
-          "unit_id": "Modbus slave naslov (privzeto: 20)",
-          "model": "Izberite model vaše toplotne črpalke za natančen izračun energije"
+          "host": "IP naslov vaše toplotne črpalke Kronoterm v lokalnem omrežju",
+          "port": "Vrata Modbus TCP (privzeto: 502)",
+          "unit_id": "Naslov Modbus podrejene enote (privzeto: 20)",
+          "timeout": "Časovna omejitev povezave v sekundah"
+        }
+      },
+      "modbus_rtu": {
+        "title": "Nastavitev Modbus RTU",
+        "description": "Nastavite lokalno povezavo Modbus RTU s toplotno črpalko",
+        "data": {
+          "serial_port": "Serijska vrata",
+          "baudrate": "Hitrost prenosa (baud)",
+          "bytesize": "Podatkovni biti",
+          "parity": "Pariteta",
+          "stopbits": "Stop biti",
+          "timeout": "Časovna omejitev",
+          "unit_id": "Modbus ID enote"
+        }
+      },
+      "reconfigure_connection_type": {
+        "title": "Spremeni vrsto povezave",
+        "description": "Trenutna povezava: {current_type}. Izberite novo vrsto povezave; obstoječe entitete bodo ohranjene.",
+        "data": {
+          "connection_type": "Vrsta povezave"
+        }
+      },
+      "reconfigure_cloud": {
+        "title": "Nastavitev Cloud API",
+        "description": "Nastavite oblačno povezavo; obstoječe entitete bodo ohranjene.",
+        "data": {
+          "username": "Uporabniško ime",
+          "password": "Geslo",
+          "cloud_type": "Tip toplotne črpalke"
+        },
+        "data_description": {
+          "cloud_type": "Izberite tip toplotne črpalke"
+        }
+      },
+      "reconfigure_modbus_transport": {
+        "title": "Modbus prenos",
+        "description": "Izberite nov način prenosa Modbus; obstoječe entitete bodo ohranjene.",
+        "data": {
+          "transport": "Način prenosa"
+        }
+      },
+      "reconfigure_modbus_tcp": {
+        "title": "Nastavitev Modbus TCP",
+        "description": "Nastavite lokalno povezavo Modbus TCP; obstoječe entitete bodo ohranjene.",
+        "data": {
+          "host": "IP naslov",
+          "port": "Vrata",
+          "unit_id": "Modbus ID enote",
+          "timeout": "Časovna omejitev"
+        },
+        "data_description": {
+          "host": "IP naslov vaše toplotne črpalke Kronoterm v lokalnem omrežju",
+          "port": "Vrata Modbus TCP (privzeto: 502)",
+          "unit_id": "Naslov Modbus podrejene enote (privzeto: 20)",
+          "timeout": "Časovna omejitev povezave v sekundah"
+        }
+      },
+      "reconfigure_modbus_rtu": {
+        "title": "Nastavitev Modbus RTU",
+        "description": "Nastavite lokalno povezavo Modbus RTU; obstoječe entitete bodo ohranjene.",
+        "data": {
+          "serial_port": "Serijska vrata",
+          "baudrate": "Hitrost prenosa (baud)",
+          "bytesize": "Podatkovni biti",
+          "parity": "Pariteta",
+          "stopbits": "Stop biti",
+          "timeout": "Časovna omejitev",
+          "unit_id": "Modbus ID enote"
         }
       }
     },
@@ -41,48 +128,8 @@
     },
     "abort": {
       "already_configured": "Naprava je že konfigurirana",
+      "reauth_successful": "Prijavni podatki Kronoterm Cloud so uspešno posodobljeni",
       "reconfigure_successful": "Rekonfiguracija uspešna. Entitete so ohranjene."
-    }
-  },
-  "reconfigure": {
-    "step": {
-      "reconfigure_connection_type": {
-        "title": "Spremeni Vrsto Povezave",
-        "description": "Trenutna povezava: {current_type}. Izberite novo vrsto povezave (entitete bodo ohranjene)",
-        "data": {
-          "connection_type": "Vrsta Povezave"
-        }
-      },
-      "reconfigure_cloud": {
-        "title": "Konfiguracija Cloud API",
-        "description": "Konfigurirajte cloud povezavo (entitete bodo ohranjene)",
-        "data": {
-          "username": "Uporabniško Ime",
-          "password": "Geslo"
-        }
-      },
-      "reconfigure_modbus": {
-        "title": "Konfiguracija Modbus TCP",
-        "description": "Konfigurirajte lokalno Modbus povezavo (entitete bodo ohranjene)",
-        "data": {
-          "host": "IP Naslov",
-          "port": "Vrata",
-          "unit_id": "Modbus Unit ID",
-          "model": "Model Toplotne Črpalke"
-        },
-        "data_description": {
-          "host": "IP naslov vaše Kronoterm toplotne črpalke v lokalnem omrežju",
-          "port": "Modbus TCP vrata (privzeto: 502)",
-          "unit_id": "Modbus slave naslov (privzeto: 20)",
-          "model": "Izberite model vaše toplotne črpalke za natančen izračun energije"
-        }
-      }
-    },
-    "error": {
-      "cannot_connect": "Povezava z napravo ni uspela. Prosimo, preverite podatke za povezavo.",
-      "cannot_read": "Povezano, vendar branje podatkov iz naprave ni uspelo. Preverite Unit ID.",
-      "invalid_auth": "Neveljavno uporabniško ime ali geslo.",
-      "unknown": "Prišlo je do nepričakovane napake. Preverite dnevnike za podrobnosti."
     }
   },
   "options": {
@@ -93,10 +140,11 @@
         "data": {
           "username": "Uporabniško Ime",
           "password": "Geslo",
-          "scan_interval": "Interval Osveževanja (minute)",
+          "scan_interval_seconds": "Interval osveževanja (sekunde)",
           "thermal_energy_multiplier": "Množilnik toplotne energije"
         },
         "data_description": {
+          "password": "Pustite prazno, če želite ohraniti trenutno geslo za Cloud.",
           "thermal_energy_multiplier": "Izberite auto za zaznavanje s SCOP ali določite 0.1 oziroma 1.0. Sprememba lahko vpliva na statistiko energije."
         }
       }
@@ -109,6 +157,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "main_pump_status": {
+        "name": "Glavna obtočna črpalka"
+      },
       "circulation_loop_1": {
         "name": "Cirkulacija krog 1"
       },
@@ -121,8 +172,26 @@
       "circulation_loop_4": {
         "name": "Cirkulacija krog 4"
       },
+      "circulation_pump": {
+        "name": "Obtočna črpalka"
+      },
+      "dhw_circulation_pump": {
+        "name": "Obtočna črpalka sanitarne vode"
+      },
       "circulation_dhw": {
         "name": "Cirkulacija sanitarne vode"
+      },
+      "defrost_status": {
+        "name": "Status odtaljevanja"
+      },
+      "reserve_source_status": {
+        "name": "Status rezervnega vira"
+      },
+      "alternative_source_status": {
+        "name": "Status alternativnega vira"
+      },
+      "alternative_source_pump": {
+        "name": "Črpalka alternativnega vira"
       },
       "additional_source": {
         "name": "Stanje dodatnega vira"
@@ -138,30 +207,63 @@
       },
       "thermostat_loop_4": {
         "name": "Termostat krog 4 aktiven"
-      },
-      "main_pump_status": {
-        "name": "Glavna obtočna črpalka"
-      },
-      "circulation_pump": {
-        "name": "Obtočna črpalka"
-      },
-      "dhw_circulation_pump": {
-        "name": "Obtočna črpalka sanitarne vode"
-      },
-      "defrost_status": {
-        "name": "Status odtaljevanja"
-      },
-      "reserve_source_status": {
-        "name": "Status rezervnega vira"
-      },
-      "alternative_source_status": {
-        "name": "Status alternativnega vira"
-      },
-      "alternative_source_pump": {
-        "name": "Črpalka alternativnega vira"
       }
     },
     "sensor": {
+      "dhw_current_temperature": {
+        "name": "Trenutna temperatura STV"
+      },
+      "dhw_target_temperature": {
+        "name": "Ciljna temperatura STV"
+      },
+      "dhw_boiler_temperature": {
+        "name": "Temperatura bojlerja STV"
+      },
+      "dhw_external_source_temperature": {
+        "name": "Temperatura zunanjega vira"
+      },
+      "dhw_inlet_air_temperature": {
+        "name": "Temperatura vstopnega zraka"
+      },
+      "dhw_compressor_status": {
+        "name": "Status kompresorja",
+        "state": {
+          "standby": "Mirovanje",
+          "launch": "Zagon",
+          "protect": "Varovanje",
+          "running": "Deluje"
+        }
+      },
+      "dhw_error_status": {
+        "name": "Status napake",
+        "state": {
+          "no_error": "Ni napake",
+          "error": "Napaka"
+        }
+      },
+      "dhw_warning_status": {
+        "name": "Status opozorila",
+        "state": {
+          "no_warning": "Ni opozorila",
+          "warning": "Opozorilo"
+        }
+      },
+      "dhw_additional_source_status": {
+        "name": "Status dodatnega vira",
+        "state": {
+          "not_active": "Ni aktiven",
+          "electric_heater": "Električni grelnik",
+          "additional_source": "Dodatni vir",
+          "both": "Oboje"
+        }
+      },
+      "dhw_reserve_source_status": {
+        "name": "Status rezervnega vira",
+        "state": {
+          "off": "Izklop",
+          "on": "Vklop"
+        }
+      },
       "pool_temperature": {
         "name": "Temperatura bazena"
       },
@@ -195,6 +297,41 @@
       "energy_combined": {
         "name": "Skupna poraba (dnevno)"
       },
+      "energy_yesterday_heating": {
+        "name": "Energija ogrevanje (Včeraj zaključeno)"
+      },
+      "energy_yesterday_dhw": {
+        "name": "Energija STV (Včeraj zaključeno)"
+      },
+      "energy_yesterday_circulation": {
+        "name": "Energija cirkulacija (Včeraj zaključeno)"
+      },
+      "energy_yesterday_heater": {
+        "name": "Energija grelnika (Včeraj zaključeno)"
+      },
+      "energy_yesterday_combined": {
+        "name": "Energija skupaj (Včeraj zaključeno)"
+      },
+      "diagnostic_connection_status": {
+        "name": "Status povezave",
+        "state": {
+          "initializing": "Inicializacija",
+          "connected": "Povezano",
+          "error": "Napaka"
+        }
+      },
+      "diagnostic_transport": {
+        "name": "Prenos povezave"
+      },
+      "diagnostic_profile": {
+        "name": "Profil povezave"
+      },
+      "diagnostic_last_successful_update": {
+        "name": "Zadnja uspešna posodobitev"
+      },
+      "diagnostic_response_time": {
+        "name": "Odzivni čas"
+      },
       "calculated_current_power": {
         "name": "Izračunana trenutna moč"
       },
@@ -215,6 +352,9 @@
       },
       "hp_outlet_temperature": {
         "name": "Temperatura toplotne črpalke na izhodu"
+      },
+      "hp_inlet_temperature": {
+        "name": "Temperatura toplotne črpalke na vstopu"
       },
       "temperature_compressor_inlet": {
         "name": "Temperatura na vstopu kompresorja"
@@ -255,32 +395,29 @@
       "heating_energy_heating_dhw": {
         "name": "Ogrevalna energija ogrevanja + topla sanitarna voda"
       },
-      "hp_inlet_temperature": {
-        "name": "Temperatura toplotne črpalke na vstopu"
-      },
-      "loop_1_inlet_temperature": {
-        "name": "Vstopna temperatura zanke 1"
-      },
-      "loop_2_inlet_temperature": {
-        "name": "Vstopna temperatura zanke 2"
-      },
-      "loop_3_inlet_temperature": {
-        "name": "Vstopna temperatura zanke 3"
-      },
-      "loop_4_inlet_temperature": {
-        "name": "Vstopna temperatura zanke 4"
-      },
       "loop_1_temperature": {
         "name": "Temperatura senzorja zanke 1"
+      },
+      "loop_1_temp": {
+        "name": "Temperatura kroga 1"
       },
       "loop_2_temperature": {
         "name": "Temperatura senzorja zanke 2"
       },
+      "loop_2_temp": {
+        "name": "Temperatura kroga 2"
+      },
       "loop_3_temperature": {
         "name": "Temperatura senzorja zanke 3"
       },
+      "loop_3_temp": {
+        "name": "Temperatura kroga 3"
+      },
       "loop_4_temperature": {
         "name": "Temperatura senzorja zanke 4"
+      },
+      "loop_4_temp": {
+        "name": "Temperatura kroga 4"
       },
       "loop_1_thermostat_temperature": {
         "name": "Temperatura termostata zanke 1"
@@ -294,6 +431,30 @@
       "loop_4_thermostat_temperature": {
         "name": "Temperatura termostata zanke 4"
       },
+      "loop_1_inlet_temperature": {
+        "name": "Vstopna temperatura zanke 1"
+      },
+      "loop_1_inlet_temp": {
+        "name": "Temperatura vstopa kroga 1"
+      },
+      "loop_2_inlet_temperature": {
+        "name": "Vstopna temperatura zanke 2"
+      },
+      "loop_2_inlet_temp": {
+        "name": "Temperatura vstopa kroga 2"
+      },
+      "loop_3_inlet_temperature": {
+        "name": "Vstopna temperatura zanke 3"
+      },
+      "loop_3_inlet_temp": {
+        "name": "Temperatura vstopa kroga 3"
+      },
+      "loop_4_inlet_temperature": {
+        "name": "Vstopna temperatura zanke 4"
+      },
+      "loop_4_inlet_temp": {
+        "name": "Temperatura vstopa kroga 4"
+      },
       "working_function": {
         "name": "Delovna funkcija",
         "state": {
@@ -303,7 +464,9 @@
           "pool_heating": "Ogrevanje bazena",
           "thermal_disinfection": "Toplotna dezinfekcija",
           "standby": "Spanje",
-          "remote_deactivation": "Oddaljena deaktivacija"
+          "start": "Zagonska procedura",
+          "remote_deactivation": "Oddaljena deaktivacija",
+          "protection": "Varovanje kompresorja"
         }
       },
       "error_warning": {
@@ -323,6 +486,12 @@
           "heating_and_cooling_off": "Ogrevanje in hlajenje sta izključena"
         }
       },
+      "system_operation": {
+        "name": "Delovanje sistema"
+      },
+      "reserve_source": {
+        "name": "Rezervni vir"
+      },
       "alternative_source": {
         "name": "Alternativni vir"
       },
@@ -333,6 +502,23 @@
           "warning": "Warning",
           "alarm": "Alarm",
           "notice": "Notice"
+        }
+      },
+      "operation_mode": {
+        "name": "Način delovanja",
+        "state": {
+          "cooling": "Cooling",
+          "heating": "Heating",
+          "heating_and_cooling_off": "Heating and Cooling Off"
+        }
+      },
+      "operation_program": {
+        "name": "Program delovanja",
+        "state": {
+          "normal_operation": "Normal Operation",
+          "eco_mode": "ECO Mode",
+          "comfort_mode": "Comfort Mode",
+          "screed_drying_active": "Screed Drying Active"
         }
       },
       "dhw_quick_heating": {
@@ -367,6 +553,9 @@
       },
       "main_pump_status": {
         "name": "Glavna obtočna črpalka"
+      },
+      "remote_control_status": {
+        "name": "Status daljinskega upravljanja"
       },
       "hp_eco_offset": {
         "name": "Odmik ECO toplotne črpalke"
@@ -608,55 +797,38 @@
       "groundwater_volume": {
         "name": "Količina črpane podzemne vode"
       },
-      "loop_1_inlet_temp": {
-        "name": "Temperatura vstopa kroga 1"
+      "reservoir_temperature": {
+        "name": "Temperatura zalogovnika"
       },
-      "loop_1_temp": {
-        "name": "Temperatura kroga 1"
+      "passive_cooling": {
+        "name": "Pasivno hlajenje"
       },
-      "loop_2_inlet_temp": {
-        "name": "Temperatura vstopa kroga 2"
+      "service_mode": {
+        "name": "Servisni režim"
       },
-      "loop_2_temp": {
-        "name": "Temperatura kroga 2"
+      "reservoir_regulation_status": {
+        "name": "Status regulacije zalogovnika"
       },
-      "loop_3_inlet_temp": {
-        "name": "Temperatura vstopa kroga 3"
+      "loop_2_regulation_status": {
+        "name": "Status regulacije 2. kroga"
       },
-      "loop_3_temp": {
-        "name": "Temperatura kroga 3"
+      "loop_3_regulation_status": {
+        "name": "Status regulacije 3. kroga"
       },
-      "loop_4_inlet_temp": {
-        "name": "Temperatura vstopa kroga 4"
+      "loop_4_regulation_status": {
+        "name": "Status regulacije 4. kroga"
       },
-      "loop_4_temp": {
-        "name": "Temperatura kroga 4"
+      "operating_minutes_compressor_daily": {
+        "name": "Obratovalne minute kompresorja dnevno"
       },
-      "operation_mode": {
-        "name": "Način delovanja",
-        "state": {
-          "cooling": "Cooling",
-          "heating": "Heating",
-          "heating_and_cooling_off": "Heating and Cooling Off"
-        }
+      "error_2122": {
+        "name": "Status napake (2122)"
       },
-      "operation_program": {
-        "name": "Program delovanja",
-        "state": {
-          "normal_operation": "Normal Operation",
-          "eco_mode": "ECO Mode",
-          "comfort_mode": "Comfort Mode",
-          "screed_drying_active": "Screed Drying Active"
-        }
+      "error_2123": {
+        "name": "Status napake (2123)"
       },
-      "remote_control_status": {
-        "name": "Status daljinskega upravljanja"
-      },
-      "reserve_source": {
-        "name": "Rezervni vir"
-      },
-      "system_operation": {
-        "name": "Delovanje sistema"
+      "error_2125": {
+        "name": "Status napake (2125)"
       }
     },
     "switch": {
@@ -671,6 +843,18 @@
       },
       "antilegionella_switch": {
         "name": "Antilegionella"
+      },
+      "dhw_luxury_shower": {
+        "name": "Komfortno tuširanje"
+      },
+      "dhw_antilegionella": {
+        "name": "Antilegionela"
+      },
+      "dhw_reserve_source": {
+        "name": "Rezervni vir"
+      },
+      "dhw_holiday": {
+        "name": "Počitniški način"
       },
       "loop1_temp_source_switch": {
         "name": "Zanka 1 Uporabi JSON Vir Temp"
@@ -750,12 +934,6 @@
       "dhw_comfort_offset": {
         "name": "COMFORT odmik za toplo sanitarno vodo"
       },
-      "update_interval": {
-        "name": "Interval posodabljanja (min)"
-      },
-      "main_temperature_offset": {
-        "name": "Odmik sistemske temperature"
-      },
       "hp_eco_offset": {
         "name": "Odmik ECO toplotne črpalke"
       },
@@ -767,6 +945,12 @@
       },
       "pool_comfort_offset": {
         "name": "Odmik komfort bazena"
+      },
+      "update_interval": {
+        "name": "Interval posodabljanja (min)"
+      },
+      "main_temperature_offset": {
+        "name": "Odmik sistemske temperature"
       }
     },
     "climate": {

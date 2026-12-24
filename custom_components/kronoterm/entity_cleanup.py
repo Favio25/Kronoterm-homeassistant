@@ -3,131 +3,147 @@ import logging
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from .const import DOMAIN
+
 _LOGGER = logging.getLogger(__name__)
 
-# Entities that only exist in Cloud API mode
-CLOUD_ONLY_ENTITIES = [
-    # Add Cloud-specific entities here if any are identified
-    # Currently, Cloud and Modbus have good feature parity
-]
+# Unique ID suffixes for entities that only exist in Cloud API mode
+CLOUD_ONLY_UNIQUE_ID_SUFFIXES = (
+    "daily_CompHeating",
+    "daily_CompTapWater",
+    "daily_CPLoops",
+    "daily_CPAddSource",
+    "daily_combined_CompHeating_CompTapWater_CPLoops_CPAddSource",
+    "yesterday_CompHeating",
+    "yesterday_CompTapWater",
+    "yesterday_CPLoops",
+    "yesterday_CPAddSource",
+    "yesterday_combined",
+    "acknowledge_alarm",
+    "reimport_energy_statistics",
+    "energy_reimport_info",
+)
 
-# Entities that only exist in Modbus TCP mode
-MODBUS_ONLY_ENTITIES = [
-    # Binary sensors (status indicators)
-    "binary_sensor.kronoterm_main_pump_status",
-    "binary_sensor.kronoterm_circulation_loop_1",
-    "binary_sensor.kronoterm_circulation_loop_2",
-    "binary_sensor.kronoterm_circulation_loop_3",
-    "binary_sensor.kronoterm_circulation_loop_4",
-    "binary_sensor.kronoterm_circulation_pump",
-    "binary_sensor.kronoterm_dhw_circulation_pump",
-    "binary_sensor.kronoterm_defrost_status",
-    "binary_sensor.kronoterm_reserve_source_status",
-    "binary_sensor.kronoterm_alternative_source_status",
-    "binary_sensor.kronoterm_alternative_source_pump",
-    "binary_sensor.kronoterm_additional_source",
-]
+# Unique ID suffixes for entities that only exist in Modbus TCP/RTU mode
+MODBUS_ONLY_UNIQUE_ID_SUFFIXES = (
+    "main_pump_status",
+    "circulation_pump_0",
+    "dhw_circulation_pump_1",
+    "alternative_source_pump",
+    "0_2040",
+    "0_2041",
+)
+
+
+def _entries_for_config_entry(registry: er.EntityRegistry, entry_id: str):
+    """Return registry entries belonging to a config entry."""
+    helper = getattr(er, "async_entries_for_config_entry", None)
+    if callable(helper):
+        return helper(registry, entry_id)
+    return [
+        entry
+        for entry in registry.entities.values()
+        if entry and entry.config_entry_id == entry_id
+    ]
 
 
 async def disable_mode_specific_entities(
     hass: HomeAssistant,
     entry_id: str,
-    switching_to_mode: str
+    switching_to_mode: str,
 ) -> None:
     """Disable entities that don't exist in the target mode.
-    
+
     Args:
         hass: Home Assistant instance
         entry_id: Config entry ID
         switching_to_mode: Either "cloud" or "modbus"
     """
     registry = er.async_get(hass)
-    
-    # Determine which entities to disable
+
     if switching_to_mode == "cloud":
-        entities_to_disable = MODBUS_ONLY_ENTITIES
-        _LOGGER.info("Switching to Cloud API - will disable %d Modbus-only entities", 
-                     len(entities_to_disable))
+        suffixes = MODBUS_ONLY_UNIQUE_ID_SUFFIXES
+        _LOGGER.info(
+            "Switching to Cloud API - will disable up to %d Modbus-only entities",
+            len(suffixes),
+        )
     elif switching_to_mode == "modbus":
-        entities_to_disable = CLOUD_ONLY_ENTITIES
-        _LOGGER.info("Switching to Modbus TCP - will disable %d Cloud-only entities", 
-                     len(entities_to_disable))
+        suffixes = CLOUD_ONLY_UNIQUE_ID_SUFFIXES
+        _LOGGER.info(
+            "Switching to Modbus TCP - will disable up to %d Cloud-only entities",
+            len(suffixes),
+        )
     else:
         _LOGGER.warning("Unknown mode: %s", switching_to_mode)
         return
-    
+
+    target_unique_ids = {f"{entry_id}_{DOMAIN}_{suffix}" for suffix in suffixes}
     disabled_count = 0
-    
-    # Iterate through all entities for this integration entry
-    for entity_id in list(registry.entities):
-        entity_entry = registry.entities.get(entity_id)
-        
-        # Skip if not from this config entry
-        if not entity_entry or entity_entry.config_entry_id != entry_id:
-            continue
-        
-        # Check if this entity should be disabled
-        if entity_id in entities_to_disable:
+
+    for entity_entry in list(_entries_for_config_entry(registry, entry_id)):
+        if entity_entry.unique_id in target_unique_ids:
             if entity_entry.disabled_by != er.RegistryEntryDisabler.INTEGRATION:
-                _LOGGER.debug("Disabling entity: %s", entity_id)
+                _LOGGER.debug("Disabling entity: %s", entity_entry.entity_id)
                 registry.async_update_entity(
-                    entity_id,
-                    disabled_by=er.RegistryEntryDisabler.INTEGRATION
+                    entity_entry.entity_id,
+                    disabled_by=er.RegistryEntryDisabler.INTEGRATION,
                 )
                 disabled_count += 1
-    
+
     if disabled_count > 0:
-        _LOGGER.info("Disabled %d entities that don't exist in %s mode", 
-                     disabled_count, switching_to_mode)
+        _LOGGER.info(
+            "Disabled %d entities that don't exist in %s mode",
+            disabled_count,
+            switching_to_mode,
+        )
 
 
 async def enable_mode_specific_entities(
     hass: HomeAssistant,
     entry_id: str,
-    switching_to_mode: str
+    switching_to_mode: str,
 ) -> None:
     """Re-enable entities that exist in the target mode.
-    
+
     Args:
         hass: Home Assistant instance
         entry_id: Config entry ID
         switching_to_mode: Either "cloud" or "modbus"
     """
     registry = er.async_get(hass)
-    
-    # Determine which entities to re-enable
+
     if switching_to_mode == "modbus":
-        entities_to_enable = MODBUS_ONLY_ENTITIES
-        _LOGGER.info("Switching to Modbus TCP - will re-enable %d Modbus entities", 
-                     len(entities_to_enable))
+        suffixes = MODBUS_ONLY_UNIQUE_ID_SUFFIXES
+        _LOGGER.info(
+            "Switching to Modbus TCP - will re-enable up to %d Modbus entities",
+            len(suffixes),
+        )
     elif switching_to_mode == "cloud":
-        entities_to_enable = CLOUD_ONLY_ENTITIES
-        _LOGGER.info("Switching to Cloud API - will re-enable %d Cloud entities", 
-                     len(entities_to_enable))
+        suffixes = CLOUD_ONLY_UNIQUE_ID_SUFFIXES
+        _LOGGER.info(
+            "Switching to Cloud API - will re-enable up to %d Cloud entities",
+            len(suffixes),
+        )
     else:
         _LOGGER.warning("Unknown mode: %s", switching_to_mode)
         return
-    
+
+    target_unique_ids = {f"{entry_id}_{DOMAIN}_{suffix}" for suffix in suffixes}
     enabled_count = 0
-    
-    # Iterate through all entities for this integration entry
-    for entity_id in list(registry.entities):
-        entity_entry = registry.entities.get(entity_id)
-        
-        # Skip if not from this config entry
-        if not entity_entry or entity_entry.config_entry_id != entry_id:
-            continue
-        
-        # Check if this entity should be re-enabled
-        if entity_id in entities_to_enable:
+
+    for entity_entry in list(_entries_for_config_entry(registry, entry_id)):
+        if entity_entry.unique_id in target_unique_ids:
             if entity_entry.disabled_by == er.RegistryEntryDisabler.INTEGRATION:
-                _LOGGER.debug("Re-enabling entity: %s", entity_id)
+                _LOGGER.debug("Re-enabling entity: %s", entity_entry.entity_id)
                 registry.async_update_entity(
-                    entity_id,
-                    disabled_by=None
+                    entity_entry.entity_id,
+                    disabled_by=None,
                 )
                 enabled_count += 1
-    
+
     if enabled_count > 0:
-        _LOGGER.info("Re-enabled %d entities for %s mode", 
-                     enabled_count, switching_to_mode)
+        _LOGGER.info(
+            "Re-enabled %d entities for %s mode",
+            enabled_count,
+            switching_to_mode,
+        )

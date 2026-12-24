@@ -3,10 +3,8 @@
 Loads the official register mapping from kronoterm.json and provides
 structured access to register definitions.
 """
-import json
 import logging
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict, List, Optional, Any
 
 _LOGGER = logging.getLogger(__name__)
@@ -186,12 +184,14 @@ class RegisterMap:
             "Ogrevanje bazena": "pool_heating",
             "Pregrevanje sanitarne vode": "thermal_disinfection",
             "Mirovanje": "standby",
+            "Zagonska procedura": "start",
             "Daljinski izklop": "remote_deactivation",
+            "Varovanje kompresorja": "protection",
             
             # Error status (2006)
             "Ni napake": "no_error",
             "Opozorilo": "warning",
-            "Alarm": "alarm",
+            "Alarm": "error",
             "Obvestilo": "notice",
             
             # Operation mode (2007)

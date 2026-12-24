@@ -464,7 +464,9 @@
           "pool_heating": "Pool Heating",
           "thermal_disinfection": "Thermal Disinfection",
           "standby": "Standby",
-          "remote_deactivation": "Remote Deactivation"
+          "start": "Start",
+          "remote_deactivation": "Remote Deactivation",
+          "protection": "Protection"
         }
       },
       "error_warning": {
@@ -794,6 +796,39 @@
       },
       "groundwater_volume": {
         "name": "Groundwater Volume Pumped"
+      },
+      "reservoir_temperature": {
+        "name": "Reservoir Temperature"
+      },
+      "passive_cooling": {
+        "name": "Passive Cooling"
+      },
+      "service_mode": {
+        "name": "Service Mode"
+      },
+      "reservoir_regulation_status": {
+        "name": "Reservoir Regulation Status"
+      },
+      "loop_2_regulation_status": {
+        "name": "Loop 2 Regulation Status"
+      },
+      "loop_3_regulation_status": {
+        "name": "Loop 3 Regulation Status"
+      },
+      "loop_4_regulation_status": {
+        "name": "Loop 4 Regulation Status"
+      },
+      "operating_minutes_compressor_daily": {
+        "name": "Compressor Daily Operating Minutes"
+      },
+      "error_2122": {
+        "name": "Error Status (2122)"
+      },
+      "error_2123": {
+        "name": "Error Status (2123)"
+      },
+      "error_2125": {
+        "name": "Error Status (2125)"
       }
     },
     "switch": {

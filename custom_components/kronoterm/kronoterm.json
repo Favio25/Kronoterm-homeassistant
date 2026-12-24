@@ -49,7 +49,9 @@
         "3": "Ogrevanje bazena",
         "4": "Pregrevanje sanitarne vode",
         "5": "Mirovanje",
-        "7": "Daljinski izklop"
+        "6": "Zagonska procedura",
+        "7": "Daljinski izklop",
+        "8": "Varovanje kompresorja"
       },
       "source": "Page 6, 10",
       "name_en": "working_function"
@@ -1723,6 +1725,15 @@
       "unit": "x 0.1°C",
       "source": "Page 8, 19",
       "name_en": "loop_1_temp"
+    },
+    {
+      "address": 2131,
+      "name": "Temperatura zalogovnika",
+      "type": "Value",
+      "access": "Read",
+      "unit": "x 0.1°C",
+      "source": "Page 8, 19",
+      "name_en": "reservoir_temperature"
     },
     {
       "address": 2139,

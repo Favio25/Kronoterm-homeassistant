@@ -160,6 +160,7 @@ class EnergyHistoryTests(unittest.TestCase):
             for previous, current in zip(
                 (value for _day, value in entity_rows),
                 (value for _day, value in entity_rows[1:]),
+                strict=False,
             )
         ))
 
