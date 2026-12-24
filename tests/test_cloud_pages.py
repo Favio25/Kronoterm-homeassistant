@@ -1,6 +1,7 @@
 """Verify register values read from regular Cloud pages, without Home Assistant."""
 
 import copy
+from datetime import datetime
 import importlib.util
 import unittest
 
@@ -84,12 +85,68 @@ class CloudPagesTests(unittest.TestCase):
         data = {"main": {"ModbusReg": [{"address": 2103, "value": "9.9"}]}, "system_data": None}
         self.assertEqual(registers(data), {2103: "9.9"})
 
-    def test_register_list_fills_in_when_a_page_fails(self):
-        data = {"main": {"ModbusReg": [{"address": 2103, "value": "9.9"}]}, "system_data": None}
-        self.assertEqual(registers(data), {2103: "9.9"})
+    def test_failed_or_malformed_rows_and_duplicates_are_isolated(self):
+        data = {"main": {"ModbusReg": [
+            None, {}, {"address": "2371", "value": 398}, {"address": 2371, "value": 0},
+            {"address": 2101, "value": None},
+        ]}, "system_data": {"result": "failure", "TemperaturesAndConfig": CONFIG}}
+        self.assertEqual(registers(data), {2371: 398})
+        data["main"]["result"] = "failure"
+        self.assertEqual(registers(data), {})
+        self.assertFalse(CLOUD_PAGES.has_register_list(data["main"]))
+
+    def test_active_thermostats_only_and_pressure_sources_are_independent(self):
+        data = {"loop1": {"HeatingCircleData": {"circle_KT_thermostat_active": 0,
+                                                  "circle_termo_temp": "0.0"}},
+                "loop2": {"HeatingCircleData": {"circle_KT_thermostat_active": "1",
+                                                  "circle_termo_temp": "22.9"}},
+                "main_settings": {"AdvancedSettings": {"heating_system_pressure": "1.3", "regime": 259}}}
+        self.assertEqual(registers(data), {2161: 22.9, 2325: 1.3})
+        data["system_data"] = {"CurrentFunctionData": [{"heating_system_pressure": "1.1"}]}
+        self.assertEqual(registers(data)[2326], 1.1)
+        data["system_data"]["CurrentFunctionData"][0]["heating_system_pressure"] = "-1"
+        self.assertNotIn(2326, registers(data))
+
+    def test_invalid_values_do_not_hide_good_data_or_create_false_statuses(self):
+        for bad in (None, "-1", "NaN", "inf", "unknown", True, 500, "1.5"):
+            data = {"system_data": {"TemperaturesAndConfig": {"error": bad, "defrost_on": bad},
+                                    "SystemData": [{"circle_id": [], "circle_mode": 1}]},
+                    "operating_hours": {"OperatingHours": {"heatingOnNo": 0}}}
+            self.assertEqual(registers(data), {2155: 0})
+
+    def test_modes_and_offsets_with_missing_system_data(self):
+        data = {"shortcuts": {"TemperaturesAndConfig": {"working_function": 2}},
+                "system_data": {"TemperaturesAndConfig": {"annual_winter_mode_on": "0"},
+                                "SystemData": [{"circle_id": "4", "circle_mode": "2"}]},
+                "loop4": {"HeatingCircleData": {"circle_eco_offset": -60,
+                           "circle_comfort_offset": "2.5", "circle_circ_pump": 0}}}
+        self.assertEqual(registers(data), {2001: 2, 2007: 0, 2072: 2, 2078: 2.5, 2075: 0})
+
+    def test_zone_modes_fill_only_missing_system_modes(self):
+        data = {"system_data": {"SystemData": [{"circle_id": 1, "circle_mode": 0}]},
+                "loop1": {"HeatingCircleData": {"circle_mode": 2}},
+                "loop2": {"HeatingCircleData": {"circle_mode": "1"}},
+                "loop3": {"HeatingCircleData": {"circle_mode": 99}},
+                "dhw": {"HeatingCircleData": {"circle_mode": 2}}}
+        self.assertEqual(registers(data), {2042: 0, 2052: 1, 2026: 2})
+        data["system_data"] = None
+        self.assertEqual(registers(data), {2042: 2, 2052: 1, 2026: 2})
+
+    def test_portal_time_and_measured_power_only(self):
+        now = CLOUD_PAGES.portal_time({"date": "24. 12. 2026", "time": "11:25:20"})
+        self.assertEqual(now, datetime(2026, 12, 24, 11, 25, 20))
+        self.assertIsNone(CLOUD_PAGES.portal_time({"date": "bad", "time": None}))
+        series = {"type": "hour", "x": [1438, 1498], "V29": [1941, 2001]}
+        sample = CLOUD_PAGES.inverter_sample
+        self.assertEqual(sample({"trend_data": series}, now), 2001)
+        self.assertEqual(sample({"trend_data": {**series, "V29": [42, 0]}}, now), 0)
+        for change in ({"type": "day"}, {"x": []}, {"x": [1498]}, {"x": [0, 60]},
+                       {"V29": [2, None]}, {"V29": [1, -1]}, {"x": [1, 3500]}):
+            self.assertIsNone(sample({"trend_data": {**series, **change}}, now))
+        self.assertIsNone(sample({"result": "failure", "trend_data": series}, now))
 
     def test_disconnected_sensors_and_bad_values_are_ignored(self):
-        for bad in ("-60.0", "-59.9", "", None, "unknown"):
+        for bad in ("-60.0", "-59.9", "", None, "unknown", "nan", "inf", 500, True):
             data = copy.deepcopy(PAGES)
             data["system_data"]["TemperaturesAndConfig"]["outside_temp"] = bad
             data["system_data"]["CurrentFunctionData"][0]["dv_temp"] = bad

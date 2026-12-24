@@ -2,11 +2,19 @@
 
 ## Unreleased
 
+## 1.7.5
+
 ### Fixed
 - Read Cloud temperatures, system pressure, statuses, pumps and loop modes from
   the regular Cloud pages. The raw register list (TopPage 5 / Subpage 3), which
   the cloud now refuses with "Access denied!", is only used for values the pages
   lack. Running loops are no longer shown as off without it (#81).
+- Restore active thermostat readings, the pressure alarm threshold, operating
+  regime, fault notices, run hours and activation counters from Cloud pages.
+- Use measured inverter watts from the hourly timeline when register 2129 is
+  missing on supported units. Ignore samples older than three minutes at refresh.
+  Leave unsupported readings unavailable. No COP or thermal output estimates.
+- Thanks to @aljazkosir for the Cloud page mapping and loop mode fix in #82.
 
 ## 2026-11-25 - v1.7.4
 

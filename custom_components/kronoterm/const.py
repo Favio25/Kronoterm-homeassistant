@@ -1,7 +1,7 @@
 from typing import NamedTuple, Dict, List, Set, Any, Optional
 
 DOMAIN = "kronoterm"
-INTEGRATION_VERSION = "1.7.3"
+INTEGRATION_VERSION = "1.7.5"
 CONFIG_ENTRY_VERSION = 3
 BASE_URL = "https://cloud.kronoterm.com/jsoncgi.php"
 BASE_URL_DHW = "https://cloud.kronoterm.com/dhws/jsoncgi.php"
@@ -58,6 +58,9 @@ API_QUERIES_GET = {
     "consumption": {"TopPage": "4", "Subpage": "4", "Action": "4"},
     "main_settings": {"TopPage": "3", "Subpage": "11"},
     "system_data": {"TopPage": "1", "Subpage": "2"},
+    "operating_hours": {"TopPage": "3", "Subpage": "5"},
+    "timeline": {"TopPage": "4", "Subpage": "1"},
+    "hourly_power": {"TopPage": "4", "Subpage": "1", "Action": "3"},
 }
 
 # Queries for SETting data (sending commands, POST)
@@ -240,6 +243,7 @@ ENUM_SENSOR_DEFINITIONS: List[EnumSensorDefinition] = [
             0: "no_error",
             1: "warning",
             2: "error",
+            3: "notice",
         },
         "mdi:alert",
         diagnostic=True  # Mark this as a diagnostic sensor

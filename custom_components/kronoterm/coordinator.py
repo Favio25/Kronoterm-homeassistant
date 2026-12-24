@@ -17,7 +17,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.util import dt as dt_util
 
-from .cloud_pages import has_register_list, with_page_registers
+from .cloud_pages import (
+    OPERATING_HOURS,
+    inverter_sample,
+    portal_time,
+    raw_registers,
+    successful_page,
+    with_page_registers,
+)
 from .cloud_auth import (
     AUTH_MODE_WEB,
     async_authenticate_cloud,
@@ -104,6 +111,7 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name=f"kronoterm_coordinator_{config_entry.entry_id}",
+            config_entry=config_entry,
             update_method=self._async_update_data_with_metrics,
             update_interval=interval,
         )
@@ -247,6 +255,8 @@ class KronotermBaseCoordinator(DataUpdateCoordinator):
         
         try:
             data = json.loads(raw_text)
+            if not isinstance(data, dict):
+                raise UpdateFailed(f"Unexpected JSON type for {method} {query_params}")
             if data.get("result") == "action" and "window.location" in data.get("js", ""):
                  raise ClientResponseError(response.request_info, response.history, status=401, message="Session Redirect")
             return data
@@ -271,6 +281,34 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
         self.previous_day_energy: dict[str, float] = {}
         self.previous_day_energy_date = None
         self._register_list_missing = False
+        self._has_inverter_power: bool | None = None
+
+    async def _fetch_inverter_power(self, system_data: Any) -> float | None:
+        """Read measured inverter watts only on units advertising that series."""
+        try:
+            now = portal_time(system_data)
+            if self._has_inverter_power is None:
+                page = await self._request_with_retries(
+                    "GET", self.api_queries_get["timeline"], attempts=1
+                )
+                config = successful_page(page).get("SystemConfiguration")
+                if not isinstance(config, dict):
+                    return None
+                self._has_inverter_power = config.get("measured_inverter_power_enabled") in (1, "1")
+                now = portal_time(page) or now
+            if not self._has_inverter_power or now is None:
+                return None
+            form = [
+                ("year", str(now.year)), ("d1", str(now.timetuple().tm_yday)),
+                ("d2", str(now.hour)), ("type", "hour"), ("aValues[]", "29"),
+            ]
+            graph = await self._request_with_retries(
+                "POST", self.api_queries_get["hourly_power"], form, attempts=1
+            )
+            return inverter_sample(graph, now)
+        except (UpdateFailed, ClientError, asyncio.TimeoutError):
+            _LOGGER.debug("Hourly inverter reading unavailable")
+            return None
 
     async def _fetch_consumption(self, day_offset: int = 0) -> Optional[Dict[str, Any]]:
         """Fetch daily consumption using year + day-of-year params."""
@@ -357,17 +395,12 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
             "sw_version": info_data_section.get("firmware", "Unknown Firmware"),
         }
 
-    def _report_register_list(self, main: Any) -> None:
+    def _report_register_list(self, missing: bool) -> None:
         """Log once when the raw register list disappears or comes back."""
-        missing = not has_register_list(main)
         if missing and not self._register_list_missing:
-            reason = main if isinstance(main, dict) else {}
             _LOGGER.warning(
-                "Kronoterm Cloud returned no register list (result=%s, desc=%s); "
-                "values that only exist in it, such as COP and operating hours, "
-                "are unavailable",
-                reason.get("result"),
-                reason.get("desc"),
+                "Kronoterm Cloud returned no register list. Using direct Cloud readings. "
+                "Register-only values such as COP and SCOP are unavailable"
             )
         elif self._register_list_missing and not missing:
             _LOGGER.info("Kronoterm Cloud returns the register list again")
@@ -386,6 +419,8 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
                 return_exceptions=True
             )
             data["main"] = results[0] if not isinstance(results[0], Exception) else None
+            raw = raw_registers(data["main"])
+            self._report_register_list(not raw)
             data["shortcuts"] = results[1] if not isinstance(results[1], Exception) else None
 
             # 2. Loops/DHW/Reservoir. These pages are optional depending on
@@ -401,6 +436,8 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
                 "main_settings",
                 "system_data",
             )
+            if not all(address in raw for address in OPERATING_HOURS.values()):
+                page_keys += ("operating_hours",)
             loop_results = await asyncio.gather(
                 *(
                     self._request_with_retries("GET", self.api_queries_get[key])
@@ -415,7 +452,8 @@ class KronotermMainCoordinator(KronotermBaseCoordinator):
                 else:
                     data[key] = result
 
-            self._report_register_list(data["main"])
+            if 2129 not in raw:
+                data["inverter_watts"] = await self._fetch_inverter_power(data["system_data"])
             data["main"] = with_page_registers(data)
 
             try:

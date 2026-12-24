@@ -311,7 +311,8 @@
         "state": {
           "no_error": "Kein Fehler",
           "warning": "Warnung",
-          "error": "Fehler"
+          "error": "Fehler",
+          "notice": "Hinweis"
         }
       },
       "operation_regime": {

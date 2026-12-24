@@ -12,7 +12,7 @@ jobs:
   home-assistant-runtime:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/home-assistant/home-assistant:2026.10.2
+      image: ghcr.io/home-assistant/home-assistant:2026.12.3
     steps:
       - uses: actions/checkout@v4
       - name: Install integration dependency
@@ -20,7 +20,9 @@ jobs:
       - name: Test Home Assistant runtime with mocked device I/O
         env:
           PYTHONPATH: ${{ github.workspace }}
-        run: python tools/runtime_scaling_check.py
+        run: |
+          python tools/runtime_scaling_check.py
+          python tools/runtime_cloud_check.py
   offline-regressions:
     runs-on: ubuntu-latest
     steps:
